@@ -284,6 +284,58 @@ public class GitHubImportTests
         Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
     }
 
+    [Fact]
+    public async Task The_import_can_be_turned_off()
+    {
+        using var app = NewApplication();
+        app.AllowGitHubImport = false;
+        app.GitHub.Add("BrianCArnold", Published(TestKeys.Ed25519));
+
+        var user = app.CreateTestClient();
+        await user.SignInAsync("brian.arnold");
+
+        var response = await user.SendAsync(
+            HttpMethod.Post,
+            "/api/keys/import/github",
+            new { username = "BrianCArnold" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+
+        // The point of turning it off is that this server stops fetching other people's pages,
+        // so the refusal has to come before the lookup and not after it.
+        Assert.Equal(0, app.GitHub.FetchCount);
+
+        var keys = await user.SendAsync(HttpMethod.Get, "/api/keys");
+        Assert.Empty((await keys.Content.ReadFromJsonAsync<List<KeyResponse>>())!);
+    }
+
+    [Fact]
+    public async Task Turning_it_off_takes_the_offer_off_the_key_page_too()
+    {
+        using var app = NewApplication();
+        app.AllowGitHubImport = false;
+
+        var user = app.CreateTestClient();
+        var response = await user.SignInAsync("brian.arnold");
+        var me = await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
+
+        Assert.NotNull(me);
+        Assert.False(me.CanImportFromGitHub);
+    }
+
+    [Fact]
+    public async Task The_offer_is_there_when_the_import_is_on()
+    {
+        using var app = NewApplication();
+
+        var user = app.CreateTestClient();
+        var response = await user.SignInAsync("brian.arnold");
+        var me = await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
+
+        Assert.NotNull(me);
+        Assert.True(me.CanImportFromGitHub);
+    }
+
     private static async Task<ImportKeysResponse> ImportAsync(TestClient client, string githubUsername)
     {
         var response = await client.SendAsync(

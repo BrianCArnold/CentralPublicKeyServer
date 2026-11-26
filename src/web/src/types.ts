@@ -11,6 +11,8 @@ export interface CurrentUser {
   publicKeysUrl: string;
   isAdministrator: boolean;
   aliases: UserAlias[];
+  /** Whether this server offers the GitHub import. A server setting, not a per-user one. */
+  canImportFromGitHub: boolean;
 }
 
 export interface SshKey {

@@ -49,6 +49,9 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
     /// <summary>The shipped default, lowered by tests that need to reach the limit.</summary>
     public int MaxKeysPerUser { get; set; } = 25;
 
+    /// <summary>Whether the GitHub import is offered, as App:AllowGitHubImport.</summary>
+    public bool AllowGitHubImport { get; set; } = true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(Environments.Production);
@@ -72,6 +75,7 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
             ["Ldap:DomainName"] = TestDomain.DnsName,
             ["App:ImportsPerMinute"] = ImportsPerMinute.ToString(),
             ["App:MaxKeysPerUser"] = MaxKeysPerUser.ToString(),
+            ["App:AllowGitHubImport"] = AllowGitHubImport ? "true" : "false",
         };
 
         for (var i = 0; i < Administrators.Count; i++)
@@ -220,6 +224,9 @@ internal sealed class FakeGitHubKeys : IGitHubKeySource
     /// <summary>Set to make every fetch report this instead of answering from the accounts.</summary>
     public GitHubKeyFetchStatus? StatusOverride { get; set; }
 
+    /// <summary>How many times the application went looking, so a test can assert it did not.</summary>
+    public int FetchCount { get; private set; }
+
     public FakeGitHubKeys Add(string username, params string[] keyLines)
     {
         _accounts[username] = keyLines;
@@ -228,6 +235,8 @@ internal sealed class FakeGitHubKeys : IGitHubKeySource
 
     public Task<GitHubKeyFetch> FetchAsync(string username, CancellationToken cancellationToken)
     {
+        FetchCount++;
+
         if (!GitHubUsername.IsValid(username))
         {
             return Task.FromResult(GitHubKeyFetch.Failure(GitHubKeyFetchStatus.InvalidUsername));

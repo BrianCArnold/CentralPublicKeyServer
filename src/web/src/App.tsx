@@ -165,7 +165,9 @@ export default function App() {
                   aliases={user.aliases}
                 />
                 <AddKeyForm onAdded={(key) => setKeys((current) => [key, ...current])} />
-                <GitHubImportForm onImported={(imported) => setKeys((current) => [...imported, ...current])} />
+                {user.canImportFromGitHub && (
+                  <GitHubImportForm onImported={(imported) => setKeys((current) => [...imported, ...current])} />
+                )}
                 <KeyList
                   keys={keys}
                   busyKeyId={busyKeyId}

@@ -195,5 +195,6 @@ public static class AuthEndpoints
             user.Aliases
                 .OrderBy(a => a.Alias, StringComparer.Ordinal)
                 .Select(a => new AliasResponse(a.Alias, PublicUrl.ForName(a.Alias, options, httpContext)))
-                .ToList());
+                .ToList(),
+            options.AllowGitHubImport);
 }

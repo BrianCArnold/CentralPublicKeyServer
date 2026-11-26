@@ -38,6 +38,16 @@ public sealed class AppOptions
     public int ImportsPerMinute { get; set; } = 6;
 
     /// <summary>
+    /// Whether users may copy keys from a GitHub account onto their own.
+    ///
+    /// Turning it off is the setting for a deployment where this server should not be making
+    /// outbound requests at all, or where keys are expected to come from a machine the person
+    /// controls rather than from an account on a service outside the organisation. When off the
+    /// endpoint refuses before anything is fetched, and the key page stops offering it.
+    /// </summary>
+    public bool AllowGitHubImport { get; set; } = true;
+
+    /// <summary>
     /// Honour X-Forwarded-For and X-Forwarded-Proto. Enable only when the application sits
     /// behind a reverse proxy and cannot be reached directly.
     /// </summary>

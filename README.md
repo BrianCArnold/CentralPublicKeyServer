@@ -157,6 +157,7 @@ among them, rewrite it to a forward slash before the request leaves.
 | `SessionLifetimeMinutes` | `480` | Sliding session lifetime. |
 | `MaxKeysPerUser` | `25` | |
 | `LoginAttemptsPerMinute` | `10` | Per client address. |
+| `AllowGitHubImport` | `true` | Whether users may copy keys from a GitHub account. Set `false` and the endpoint refuses before fetching anything, and the key page stops offering it. |
 | `ImportsPerMinute` | `6` | GitHub imports per signed-in account. Each one makes this server fetch a page elsewhere. |
 | `AllowedKeyTypes` | Ed25519, ECDSA, RSA | Algorithms accepted on upload. `ssh-dss` is absent deliberately. |
 | `MinimumRsaKeySizeBits` | `2048` | |
@@ -285,6 +286,12 @@ account are skipped rather than duplicated, so running an import twice is harmle
 Imported keys are labelled `GitHub <username>` and carry `github.com/<username>` as their
 comment, which follows them into the published `authorized_keys` line — so a key's origin is
 visible on the server that trusts it, not just here.
+
+The whole feature can be turned off with `App:AllowGitHubImport=false` — worth doing on a
+deployment that should make no outbound requests at all, or where keys are expected to come from
+a machine the person controls rather than an account on a service outside the organisation. The
+endpoint then refuses with a 403 before fetching anything, and the key page stops offering it,
+so the switch is both the control and what users see.
 
 The username is checked against GitHub's own naming rules before any request is made. That is a
 security control rather than a courtesy: the value is appended to a URL this server then

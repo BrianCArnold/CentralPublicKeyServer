@@ -291,6 +291,28 @@ A failed lookup is remembered too, for `DirectoryCheckRetrySeconds`. Without tha
 controller that is down would be handed one doomed connection per SSH login attempt, each
 sitting out the full connection timeout while somebody waits to log in.
 
+Each request says on stdout which of those it took, so the cache can be watched working rather
+than guessed at:
+
+```
+Keys for alice: nothing usable in memory, waiting for the directory to answer.
+Keys for alice: directory answered Present after 00:00:00.0103967.
+Keys for alice: Present from memory, confirmed 00:00:01.0667698 ago.
+Keys for alice: Present from memory, confirmed 00:01:14.8104921 ago; refreshing from the directory in the background.
+Keys for alice: background refresh finished, directory says Present.
+Keys for alice: not confirmed, and the directory was last asked 00:00:00.0228453 ago; holding off until the retry interval passes rather than asking again.
+```
+
+That is one line per key fetch, which on a busy estate is one line per SSH login attempt. Turn
+it down without quieting anything else by setting the category on its own:
+
+```json
+"Logging": { "LogLevel": { "CentralPublicKeyServer.Api.Ldap.DirectoryAccountCache": "Warning" } }
+```
+
+At `Warning` the routine lines go but the ones that matter stay: a name that could not be
+confirmed, and a background refresh that failed.
+
 All three periods are configurable, and the whole check can be turned off with
 `App:VerifyAccountsInDirectory=false`. The cache is in memory and not in the database on
 purpose: it is a copy of somebody else's state, and a restart should go and ask again rather

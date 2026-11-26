@@ -49,7 +49,7 @@ services:
       mariadb:
         condition: service_healthy
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__Default: "Server=mariadb;Port=3306;Database=cpks;User Id=cpks;Password=${MARIADB_PASSWORD:-cpks};"
       App__ApplyMigrationsAtStartup: "true"

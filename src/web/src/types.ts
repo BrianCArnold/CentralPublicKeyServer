@@ -24,6 +24,20 @@ export interface SshKey {
   publicKey: string;
 }
 
+/** A key that was read during an import but not added, and why. */
+export interface SkippedKey {
+  key: string;
+  reason: string;
+}
+
+/** The result of an import, which is a batch and so never simply succeeds or fails. */
+export interface ImportResult {
+  source: string;
+  imported: number;
+  keys: SshKey[];
+  skipped: SkippedKey[];
+}
+
 /** One account as the administration view lists it. */
 export interface AdminUser {
   username: string;

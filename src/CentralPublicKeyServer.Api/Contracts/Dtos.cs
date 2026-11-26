@@ -20,6 +20,23 @@ public sealed record AddKeyRequest(string Name, string PublicKey);
 
 public sealed record UpdateKeyRequest(string? Name, bool? IsEnabled);
 
+public sealed record ImportGitHubKeysRequest(string Username);
+
+/// <summary>
+/// One key that was read but not added, and why. Reported rather than passed over in silence:
+/// somebody importing six keys and receiving four should be able to see which two are missing
+/// without comparing fingerprints by hand.
+/// </summary>
+/// <param name="Key">The fingerprint when the line could be parsed, otherwise a short description.</param>
+public sealed record SkippedKeyResponse(string Key, string Reason);
+
+/// <summary>The outcome of an import, which is a batch and so never simply succeeds or fails.</summary>
+public sealed record ImportKeysResponse(
+    string Source,
+    int Imported,
+    IReadOnlyList<KeyResponse> Keys,
+    IReadOnlyList<SkippedKeyResponse> Skipped);
+
 public sealed record KeyResponse(
     int Id,
     string Name,

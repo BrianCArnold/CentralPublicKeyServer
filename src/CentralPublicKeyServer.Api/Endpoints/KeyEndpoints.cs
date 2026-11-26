@@ -1,6 +1,7 @@
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Contracts;
 using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.GitHub;
 using CentralPublicKeyServer.Api.Ssh;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +25,13 @@ public static class KeyEndpoints
         group.MapPost("/", AddKeyAsync);
         group.MapPatch("/{id:int}", UpdateKeyAsync);
         group.MapDelete("/{id:int}", DeleteKeyAsync);
+
+        // Imports into the signed-in user's own account and no other, like everything else in
+        // this group. There is deliberately no administrative counterpart: a key somebody did
+        // not put on their own account themselves is a credential nobody can account for, which
+        // is the same reason administrators cannot add keys either.
+        group.MapPost("/import/github", ImportFromGitHubAsync)
+            .RequireRateLimiting(RateLimitPolicies.Import);
     }
 
     private static async Task<IResult> ListKeysAsync(
@@ -124,6 +132,145 @@ public static class KeyEndpoints
 
         return Results.Created($"/api/keys/{entity.Id}", ToResponse(entity));
     }
+
+    private static async Task<IResult> ImportFromGitHubAsync(
+        ImportGitHubKeysRequest request,
+        HttpContext httpContext,
+        AppDbContext db,
+        SshPublicKeyParser parser,
+        IGitHubKeySource gitHub,
+        IOptions<AppOptions> appOptions,
+        ILogger<Program> logger,
+        CancellationToken cancellationToken)
+    {
+        var userId = httpContext.User.GetUserId();
+        var gitHubUsername = (request.Username ?? string.Empty).Trim();
+
+        var fetched = await gitHub.FetchAsync(gitHubUsername, cancellationToken);
+
+        switch (fetched.Status)
+        {
+            case GitHubKeyFetchStatus.InvalidUsername:
+                return Results.BadRequest(new ErrorResponse(
+                    "That is not a GitHub username. They are letters, digits and single hyphens, "
+                    + $"up to {GitHubUsername.MaxLength} characters."));
+
+            case GitHubKeyFetchStatus.NotFound:
+                return Results.NotFound(new ErrorResponse($"GitHub has no account called {gitHubUsername}."));
+
+            case GitHubKeyFetchStatus.Unavailable:
+                return Results.Json(
+                    new ErrorResponse("GitHub could not be reached. Try again shortly."),
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (fetched.Lines.Count == 0)
+        {
+            return Results.BadRequest(new ErrorResponse(
+                $"{gitHubUsername} has no public keys on GitHub."));
+        }
+
+        var maxKeys = appOptions.Value.MaxKeysPerUser;
+        var existingCount = await db.SshPublicKeys.CountAsync(k => k.UserId == userId, cancellationToken);
+
+        var alreadyHeld = await db.SshPublicKeys
+            .Where(k => k.UserId == userId)
+            .Select(k => k.Fingerprint)
+            .ToListAsync(cancellationToken);
+
+        var seen = new HashSet<string>(alreadyHeld, StringComparer.Ordinal);
+        var added = new List<SshPublicKey>();
+        var skipped = new List<SkippedKeyResponse>();
+        var now = DateTime.UtcNow;
+
+        for (var i = 0; i < fetched.Lines.Count; i++)
+        {
+            var parsed = parser.Parse(fetched.Lines[i]);
+
+            if (!parsed.Succeeded)
+            {
+                // One unusable key among several is not a reason to refuse the rest: GitHub
+                // holds keys of types this server does not publish, and an account can easily
+                // have both.
+                skipped.Add(new SkippedKeyResponse($"Key {i + 1}", parsed.Error!));
+                continue;
+            }
+
+            var key = parsed.Key!;
+
+            if (!seen.Add(key.Fingerprint))
+            {
+                skipped.Add(new SkippedKeyResponse(key.Fingerprint, "Already on your account."));
+                continue;
+            }
+
+            if (existingCount + added.Count >= maxKeys)
+            {
+                skipped.Add(new SkippedKeyResponse(
+                    key.Fingerprint,
+                    $"You already have the maximum of {maxKeys} keys."));
+                continue;
+            }
+
+            added.Add(new SshPublicKey
+            {
+                UserId = userId,
+                Name = string.Empty,
+                KeyType = key.KeyType,
+                KeyData = key.KeyData,
+                // GitHub strips the comment, so these arrive bare. Recording where the key came
+                // from is more use than a blank field, and it survives into authorized_keys.
+                Comment = $"github.com/{gitHubUsername}",
+                Fingerprint = key.Fingerprint,
+                IsEnabled = true,
+                CreatedAtUtc = now,
+            });
+        }
+
+        // Named only once the final count is known, so a single key is not called "#1".
+        for (var i = 0; i < added.Count; i++)
+        {
+            var suffix = added.Count > 1 ? $" #{i + 1}" : string.Empty;
+            added[i].Name = Truncate($"GitHub {gitHubUsername}{suffix}", MaxKeyNameLength);
+        }
+
+        if (added.Count > 0)
+        {
+            db.SshPublicKeys.AddRange(added);
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Two imports at once can race past the duplicate check; the unique index
+                // catches it. Nothing was written, so say so rather than report a partial import.
+                foreach (var entity in added)
+                {
+                    db.Entry(entity).State = EntityState.Detached;
+                }
+
+                return Results.Conflict(new ErrorResponse(
+                    "Those keys changed while they were being imported. Try again."));
+            }
+
+            logger.LogInformation(
+                "User {UserId} imported {Count} key(s) from github.com/{GitHubUsername}.",
+                userId,
+                added.Count,
+                gitHubUsername);
+        }
+
+        return Results.Ok(new ImportKeysResponse(
+            $"github.com/{gitHubUsername}",
+            added.Count,
+            [.. added.Select(ToResponse)],
+            skipped));
+    }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
 
     private static async Task<IResult> UpdateKeyAsync(
         int id,

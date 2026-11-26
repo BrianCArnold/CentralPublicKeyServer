@@ -157,6 +157,7 @@ among them, rewrite it to a forward slash before the request leaves.
 | `SessionLifetimeMinutes` | `480` | Sliding session lifetime. |
 | `MaxKeysPerUser` | `25` | |
 | `LoginAttemptsPerMinute` | `10` | Per client address. |
+| `ImportsPerMinute` | `6` | GitHub imports per signed-in account. Each one makes this server fetch a page elsewhere. |
 | `AllowedKeyTypes` | Ed25519, ECDSA, RSA | Algorithms accepted on upload. `ssh-dss` is absent deliberately. |
 | `MinimumRsaKeySizeBits` | `2048` | |
 | `ApplyMigrationsAtStartup` | `false` | Convenient in containers; prefer running migrations deliberately elsewhere. |
@@ -203,6 +204,7 @@ See [docs/sshd-integration.md](docs/sshd-integration.md) for wiring the publishe
 | `GET` | `/api/auth/me` | session | The current user |
 | `GET` | `/api/keys` | session | The caller's keys |
 | `POST` | `/api/keys` | session | Add a key |
+| `POST` | `/api/keys/import/github` | session | Import the keys a GitHub account publishes |
 | `PATCH` | `/api/keys/{id}` | session | Rename, enable or disable a key |
 | `DELETE` | `/api/keys/{id}` | session | Remove a key |
 | `GET` | `/api/admin/users` | admin | Every account, with key counts and aliases. `?query=` filters |
@@ -261,6 +263,34 @@ call rather than lasting out the cookie. Its key page returns `200` with an empt
 answer a name nobody has ever registered gets — so disabling someone does not announce that they
 were ever here. Nothing is deleted: re-enabling the account brings its keys back exactly as they
 were.
+
+### Importing from GitHub
+
+GitHub publishes the public keys of any account at `https://github.com/<username>.keys`, and the
+key page can copy them onto your account in one step rather than having you paste each one. It
+is the same document anybody could open in a browser: nothing here signs in to GitHub, carries a
+token, or reads anything private.
+
+You import onto **your own** account and no other. There is deliberately no administrative
+version of this, for the same reason administrators cannot add keys by hand — a key that its
+owner did not put there is a credential nobody can account for, and "it came from a GitHub
+account with a similar name" is exactly the sort of thing that goes unnoticed.
+
+Every key goes through the same parse and the same rules as a pasted one, so an import is never
+a way in for something the add form would reject. Keys that cannot be taken are reported
+individually instead of failing the whole import: an account with one ancient 1024-bit RSA key
+alongside modern ones should still be able to bring the modern ones over. Keys already on the
+account are skipped rather than duplicated, so running an import twice is harmless.
+
+Imported keys are labelled `GitHub <username>` and carry `github.com/<username>` as their
+comment, which follows them into the published `authorized_keys` line — so a key's origin is
+visible on the server that trusts it, not just here.
+
+The username is checked against GitHub's own naming rules before any request is made. That is a
+security control rather than a courtesy: the value is appended to a URL this server then
+fetches, so anything containing a slash, dot, colon or percent escape is refused outright. For
+the same reason redirects are followed by hand and only when they stay on `github.com`, and
+imports are rate limited per account (`App:ImportsPerMinute`, default 6).
 
 ### Aliases
 

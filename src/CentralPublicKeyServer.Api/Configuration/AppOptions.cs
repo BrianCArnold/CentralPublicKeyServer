@@ -31,6 +31,13 @@ public sealed class AppOptions
     public int LoginAttemptsPerMinute { get; set; } = 10;
 
     /// <summary>
+    /// Key imports allowed per signed-in account per minute. Each one sends this server to fetch
+    /// a page from somewhere else, so it is limited separately from everything else.
+    /// </summary>
+    [Range(1, 1000)]
+    public int ImportsPerMinute { get; set; } = 6;
+
+    /// <summary>
     /// Honour X-Forwarded-For and X-Forwarded-Proto. Enable only when the application sits
     /// behind a reverse proxy and cannot be reached directly.
     /// </summary>

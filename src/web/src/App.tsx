@@ -4,6 +4,7 @@ import { ApiError, type CurrentUser, type SshKey } from './types';
 import LoginPage from './components/LoginPage';
 import AdminPanel from './components/AdminPanel';
 import AddKeyForm from './components/AddKeyForm';
+import GitHubImportForm from './components/GitHubImportForm';
 import KeyList from './components/KeyList';
 import PublicUrlCard from './components/PublicUrlCard';
 
@@ -164,6 +165,7 @@ export default function App() {
                   aliases={user.aliases}
                 />
                 <AddKeyForm onAdded={(key) => setKeys((current) => [key, ...current])} />
+                <GitHubImportForm onImported={(imported) => setKeys((current) => [...imported, ...current])} />
                 <KeyList
                   keys={keys}
                   busyKeyId={busyKeyId}

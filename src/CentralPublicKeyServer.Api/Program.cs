@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Data;
 using CentralPublicKeyServer.Api.Endpoints;
+using CentralPublicKeyServer.Api.GitHub;
 using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Ssh;
 using CentralPublicKeyServer.Api.Users;
@@ -50,6 +51,25 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 builder.Services.AddScoped<SshPublicKeyParser>();
 builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
 builder.Services.AddScoped<IDirectoryLookup, LdapDirectoryLookup>();
+builder.Services.AddScoped<IGitHubKeySource, GitHubKeySource>();
+
+builder.Services.AddHttpClient(GitHubKeySource.HttpClientName, client =>
+{
+    // Fixed here rather than taken from the request, so the only thing the user controls is the
+    // account name appended to it.
+    client.BaseAddress = new Uri("https://github.com/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.Accept.ParseAdd("text/plain");
+
+    // Generic on purpose: this says which software is calling, and nothing about who is using it.
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("CentralPublicKeyServer");
+})
+.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    // Redirects are followed by hand in GitHubKeySource, and only when they stay on github.com.
+    // Left on, a Location header could send this server's request anywhere at all.
+    AllowAutoRedirect = false,
+});
 builder.Services.AddScoped<AntiforgeryValidationFilter>();
 builder.Services.AddScoped<ActiveUserFilter>();
 
@@ -117,6 +137,19 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = builder.Configuration.GetValue("App:LoginAttemptsPerMinute", 10),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+
+    // Partitioned by account rather than by address: this one is reached only by signed-in
+    // users, and the thing worth limiting is how often any one of them sends this server off to
+    // fetch somebody else's page.
+    options.AddPolicy(RateLimitPolicies.Import, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.Name ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("App:ImportsPerMinute", 6),
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));

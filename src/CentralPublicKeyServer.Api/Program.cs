@@ -4,6 +4,7 @@ using CentralPublicKeyServer.Api.Data;
 using CentralPublicKeyServer.Api.Endpoints;
 using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Ssh;
+using CentralPublicKeyServer.Api.Users;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
@@ -49,6 +50,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 builder.Services.AddScoped<SshPublicKeyParser>();
 builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
 builder.Services.AddScoped<AntiforgeryValidationFilter>();
+builder.Services.AddScoped<ActiveUserFilter>();
 
 builder.Services.AddAntiforgery(options =>
 {
@@ -94,7 +96,15 @@ builder.Services
         };
     });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // Administrative access rides on a role claim written at sign-in from configuration and
+    // directory group membership. Nothing this application stores can add it, so there is no
+    // row an attacker could edit to promote an account.
+    options.AddPolicy(
+        AdministratorPolicy.PolicyName,
+        policy => policy.RequireAuthenticatedUser().RequireRole(AdministratorPolicy.RoleName));
+});
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -160,6 +170,7 @@ app.UseAuthorization();
 app.MapPublicKeyEndpoints();
 app.MapAuthEndpoints();
 app.MapKeyEndpoints();
+app.MapAdminEndpoints();
 app.MapHealthChecks("/healthz").AllowAnonymous();
 
 // Any path the API does not claim belongs to the React router.

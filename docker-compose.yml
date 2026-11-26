@@ -58,6 +58,10 @@ services:
       # to the app over plain HTTP on the compose network.
       App__RequireHttps: "${REQUIRE_HTTPS:-false}"
       App__PublicBaseUrl: "${PUBLIC_BASE_URL:-http://localhost:8080}"
+      # Administrators are named here or by Ldap__AdminGroupDn, never granted through the app.
+      # Set ADMIN_USER to one login name; add App__Administrators__1 and so on for more.
+      App__Administrators__0: "${ADMIN_USER:-}"
+      Ldap__AdminGroupDn: "${LDAP_ADMIN_GROUP_DN:-}"
       # Terminating TLS at a proxy in front of this container is the expected deployment.
       Ldap__Host: "${LDAP_HOST:-openldap}"
       Ldap__Port: "${LDAP_PORT:-1389}"

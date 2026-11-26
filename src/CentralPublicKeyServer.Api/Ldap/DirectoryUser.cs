@@ -5,7 +5,9 @@ public sealed record DirectoryUser(
     string Username,
     string? DisplayName,
     string? Email,
-    string DistinguishedName);
+    string DistinguishedName,
+    /// <summary>True when the account is in the group named by <c>Ldap:AdminGroupDn</c>.</summary>
+    bool IsDirectoryAdministrator = false);
 
 public enum LdapAuthenticationStatus
 {

@@ -27,9 +27,25 @@ public sealed class AppUser
     [MaxLength(512)]
     public string? DistinguishedName { get; set; }
 
+    /// <summary>
+    /// A disabled account keeps its keys but publishes none of them, and cannot sign in. The
+    /// public page answers for it exactly as it does for a name nobody has ever registered, so
+    /// disabling someone does not announce that they were ever here.
+    /// </summary>
+    public bool IsDisabled { get; set; }
+
+    public DateTime? DisabledAtUtc { get; set; }
+
+    /// <summary>Username of the administrator who disabled the account, kept for accountability.</summary>
+    [MaxLength(256)]
+    public string? DisabledBy { get; set; }
+
     public DateTime CreatedAtUtc { get; set; }
 
     public DateTime LastLoginAtUtc { get; set; }
 
     public List<SshPublicKey> Keys { get; set; } = [];
+
+    /// <summary>Extra names this user's keys are also published under.</summary>
+    public List<UserAlias> Aliases { get; set; } = [];
 }

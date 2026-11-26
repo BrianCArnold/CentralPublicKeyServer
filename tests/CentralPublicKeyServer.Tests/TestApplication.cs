@@ -1,0 +1,198 @@
+using System.Net.Http.Json;
+using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.Ldap;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
+namespace CentralPublicKeyServer.Tests;
+
+/// <summary>
+/// Runs the real application — real routing, real cookie authentication, real authorization —
+/// against a SQLite database and a stand-in directory. The point of testing it this way is that
+/// the guards on the administrative endpoints are the thing being checked, and those live in
+/// the pipeline rather than in any one method.
+/// </summary>
+internal sealed class TestApplication : WebApplicationFactory<Program>
+{
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    public TestApplication()
+    {
+        // A SQLite in-memory database lasts exactly as long as a connection to it does, so this
+        // one is held open for the lifetime of the factory.
+        _connection.Open();
+    }
+
+    /// <summary>Login names the application is configured to treat as administrators.</summary>
+    public List<string> Administrators { get; } = [];
+
+    /// <summary>Accounts the stand-in directory will accept, keyed by login name.</summary>
+    public FakeDirectory Directory { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment(Environments.Production);
+
+        // UseSetting rather than ConfigureAppConfiguration: Program reads App:RequireHttps and
+        // the rest while building, which happens before any ConfigureAppConfiguration callback
+        // the factory registers would run.
+        var settings = new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:Default"] = "Server=unused;Database=cpks;User Id=unused;Password=unused;",
+            ["App:PublicBaseUrl"] = "https://keys.example.com",
+            // The test client speaks plain HTTP, so the HTTPS redirect and the __Host- cookie
+            // prefix would both get in the way of exercising anything else.
+            ["App:RequireHttps"] = "false",
+            ["App:ApplyMigrationsAtStartup"] = "false",
+            ["Ldap:Host"] = "directory.example.com",
+            ["Ldap:SearchBase"] = "dc=example,dc=com",
+        };
+
+        for (var i = 0; i < Administrators.Count; i++)
+        {
+            settings[$"App:Administrators:{i}"] = Administrators[i];
+        }
+
+        foreach (var (key, value) in settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureServices(services =>
+        {
+            // EF Core keeps the registered options action as its own service, so dropping the
+            // options object alone would leave the MySQL provider configured alongside SQLite.
+            services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
+            services.RemoveAll<DbContextOptions<AppDbContext>>();
+            services.RemoveAll<DbContextOptions>();
+            services.AddDbContext<AppDbContext>(options => options.UseSqlite(_connection));
+
+            services.RemoveAll<ILdapAuthenticator>();
+            services.AddSingleton<ILdapAuthenticator>(Directory);
+        });
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+
+        using var scope = host.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+
+        return host;
+    }
+
+    /// <summary>A client that keeps cookies and sends the anti-forgery token back, as a browser does.</summary>
+    public TestClient CreateTestClient() =>
+        new(CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }));
+
+    /// <summary>Runs a block against the database directly, for arranging and for checking results.</summary>
+    public async Task WithDbAsync(Func<AppDbContext, Task> action)
+    {
+        using var scope = Services.CreateScope();
+        await action(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+
+        if (disposing)
+        {
+            _connection.Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// Stands in for the directory. Tests say who exists and who is in the administrators group;
+/// no LDAP server is involved.
+/// </summary>
+internal sealed class FakeDirectory : ILdapAuthenticator
+{
+    private readonly Dictionary<string, (string Password, bool IsAdministrator)> _accounts = new(StringComparer.OrdinalIgnoreCase);
+
+    public FakeDirectory Add(string username, string password = "pass", bool isDirectoryAdministrator = false)
+    {
+        _accounts[username] = (password, isDirectoryAdministrator);
+        return this;
+    }
+
+    public Task<LdapAuthenticationResult> AuthenticateAsync(
+        string username,
+        string password,
+        CancellationToken cancellationToken)
+    {
+        if (!_accounts.TryGetValue(username, out var account) || account.Password != password)
+        {
+            return Task.FromResult(LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials));
+        }
+
+        return Task.FromResult(LdapAuthenticationResult.Success(new DirectoryUser(
+            Username: username,
+            DisplayName: username,
+            Email: $"{username}@example.com",
+            DistinguishedName: $"uid={username},dc=example,dc=com",
+            IsDirectoryAdministrator: account.IsAdministrator)));
+    }
+}
+
+/// <summary>
+/// An HttpClient wrapper that does what the browser does for the front end: carries the session
+/// cookie and echoes the anti-forgery cookie back in the header the server expects.
+/// </summary>
+internal sealed class TestClient(HttpClient client)
+{
+    public HttpClient Raw { get; } = client;
+
+    private string? _antiforgeryToken;
+
+    public async Task<HttpResponseMessage> SignInAsync(string username, string password = "pass")
+    {
+        // The token is bound to the identity on the response, so one unauthenticated call is
+        // needed to be issued a token the sign-in post can use.
+        await SendAsync(HttpMethod.Get, "/api/auth/me");
+        return await SendAsync(HttpMethod.Post, "/api/auth/login", new { username, password });
+    }
+
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        if (_antiforgeryToken is not null)
+        {
+            request.Headers.Add("X-XSRF-TOKEN", _antiforgeryToken);
+        }
+
+        var response = await Raw.SendAsync(request);
+        CaptureAntiforgeryToken(response);
+        return response;
+    }
+
+    private void CaptureAntiforgeryToken(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Set-Cookie", out var cookies))
+        {
+            return;
+        }
+
+        foreach (var cookie in cookies)
+        {
+            if (cookie.StartsWith("XSRF-TOKEN=", StringComparison.Ordinal))
+            {
+                _antiforgeryToken = cookie["XSRF-TOKEN=".Length..].Split(';')[0];
+            }
+        }
+    }
+}

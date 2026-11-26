@@ -5,7 +5,7 @@ public keys. Each user's keys are then served at `https://<domain>/keys/<usernam
 text file, one key per line, ready for an SSH server to use as `authorized_keys`.
 
 - **Backend** — ASP.NET Core 10 minimal API
-- **Frontend** — React 18 + Vite, styled with stock Bootstrap 5
+- **Frontend** — React 18 + Vite, styled with stock Bootstrap 5 in its dark theme
 - **Database** — MariaDB via EF Core (Pomelo provider)
 - **Authentication** — LDAP / Active Directory bind; no passwords are stored by this application
 
@@ -18,6 +18,10 @@ text file, one key per line, ready for an SSH server to use as `authorized_keys`
 3. `GET /keys/<username>` returns that user's enabled keys as `text/plain`.
 
 Only the last step is public. Everything else requires a session.
+
+Administrators can additionally look at and remove anyone's keys, disable an account, and give
+an account extra names its keys are also published under. Who is an administrator comes from
+configuration and the directory alone — see [Administration](#administration).
 
 ## Running it locally
 
@@ -36,7 +40,8 @@ dotnet run --project src/CentralPublicKeyServer.Api
 ```
 
 Open <http://localhost:5080> and sign in as `alice` / `alicepass` (or `bob` / `bobpass`). Those
-accounts come from `dev/ldap/seed.ldif`.
+accounts come from `dev/ldap/seed.ldif`. `alice` is an administrator in Development, which is
+set in `appsettings.Development.json` and nowhere else.
 
 If something else on your machine already uses port 3306:
 
@@ -80,6 +85,7 @@ Settings come from `appsettings.json`, environment variables (`App__PublicBaseUr
 | `LookupBindDn` / `LookupBindPassword` | Optional read-only account used to find the user's DN before binding as them. Leave empty to use `BindDnFormat` instead. |
 | `BindDnFormat` | Used when there is no lookup account, e.g. `{username}@corp.example.com`. |
 | `RequiredGroupDn` | Optional group the user must belong to. |
+| `AdminGroupDn` | Optional group whose members are administrators of this application. Read at sign-in. |
 | `UseNestedGroupMatching` | Uses AD's `LDAP_MATCHING_RULE_IN_CHAIN` so nested groups count. Turn off for OpenLDAP. |
 | `UsernameAttribute` | The attribute whose value becomes the name in the public URL. `sAMAccountName` on AD, `uid` on OpenLDAP. |
 
@@ -108,6 +114,7 @@ Ldap__RequiredGroupDn="CN=SSH Users,OU=Groups,DC=corp,DC=example,DC=com"
 | `AllowedKeyTypes` | Ed25519, ECDSA, RSA | Algorithms accepted on upload. `ssh-dss` is absent deliberately. |
 | `MinimumRsaKeySizeBits` | `2048` | |
 | `ApplyMigrationsAtStartup` | `false` | Convenient in containers; prefer running migrations deliberately elsewhere. |
+| `Administrators` | empty | Login names granted administrative access. This is how the first administrator exists. |
 
 ### Database
 
@@ -152,10 +159,60 @@ See [docs/sshd-integration.md](docs/sshd-integration.md) for wiring the publishe
 | `POST` | `/api/keys` | session | Add a key |
 | `PATCH` | `/api/keys/{id}` | session | Rename, enable or disable a key |
 | `DELETE` | `/api/keys/{id}` | session | Remove a key |
+| `GET` | `/api/admin/users` | admin | Every account, with key counts and aliases. `?query=` filters |
+| `GET` | `/api/admin/users/{username}` | admin | One account and its keys |
+| `PATCH` | `/api/admin/users/{username}` | admin | Disable or re-enable the account |
+| `DELETE` | `/api/admin/users/{username}/keys/{id}` | admin | Remove one of their keys |
+| `POST` | `/api/admin/users/{username}/aliases` | admin | Add an alias |
+| `DELETE` | `/api/admin/users/{username}/aliases/{alias}` | admin | Remove an alias |
 | `GET` | `/healthz` | none | Liveness, including a database check |
 
 State-changing `/api` calls require the anti-forgery token: the server sets it in a readable
 `XSRF-TOKEN` cookie and expects it back in the `X-XSRF-TOKEN` header.
+
+## Administration
+
+An administrator can look at and delete anyone's keys, disable an account, and manage aliases.
+There is deliberately no way to **add** a key to someone else's account: a key the account holder
+did not put there is a credential nobody can account for.
+
+Administrative access is granted in two places and nowhere else:
+
+```sh
+App__Administrators__0=brian.arnold          # one name per index
+Ldap__AdminGroupDn="CN=Key Admins,OU=Groups,DC=corp,DC=example,DC=com"
+```
+
+Both are read at sign-in and written into the session cookie as a role claim. Nothing this
+application stores can grant the role, so there is no row an attacker who reaches the database
+could edit to promote an account, and no endpoint that hands it out. Taking someone's access
+away means changing the configuration or the group and waiting for their session to end.
+
+The whole `/api/admin` group sits behind one authorization policy applied to the route group
+rather than a check inside each handler, so an endpoint added later cannot be left unguarded by
+omission. Ordinary users' own endpoints are unchanged: they filter on the signed-in user's id, so
+a key id belonging to someone else is a 404 there whoever asks.
+
+### Disabling an account
+
+A disabled account cannot sign in, and an open session it already had is refused on the next API
+call rather than lasting out the cookie. Its key page returns `200` with an empty body — the same
+answer a name nobody has ever registered gets — so disabling someone does not announce that they
+were ever here. Nothing is deleted: re-enabling the account brings its keys back exactly as they
+were.
+
+### Aliases
+
+An alias publishes an account's keys under a second name, for hosts where the same person has a
+different login — `brian.arnold` in the directory, `bca` on a handful of machines. The alias URL
+serves the identical file.
+
+Aliases are administered, never self-served, because the name in that URL is the thing an SSH
+server trusts: letting people claim arbitrary names would let one user publish keys under a name
+another user's servers already honour. An alias cannot take a name that is already an account or
+another alias, and a real username always wins over an alias when both could match, so an account
+can never be shadowed. Users can see their own aliases on their page but have no way to change
+them.
 
 ## Notes on the choices made
 

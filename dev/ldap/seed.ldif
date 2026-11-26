@@ -39,3 +39,12 @@ dn: cn=ssh-users,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: ssh-users
 member: cn=alice,ou=users,dc=example,dc=org
+
+# Set Ldap:AdminGroupDn to this DN to grant administrative access from the directory instead of
+# naming people in App:Administrators. The same memberof caveat applies: OpenLDAP needs the
+# overlay, Active Directory does not. In Development alice is already an administrator through
+# App:Administrators in appsettings.Development.json.
+dn: cn=key-admins,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: key-admins
+member: cn=alice,ou=users,dc=example,dc=org

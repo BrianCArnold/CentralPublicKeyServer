@@ -1,13 +1,20 @@
 using System.Text;
+using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Data;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CentralPublicKeyServer.Api.Endpoints;
 
 /// <summary>
 /// The public face of the service: GET /keys/{username} returns that user's enabled keys as a
 /// plain text file, one key per line, in the format sshd expects for authorized_keys.
+///
+/// The name may be qualified the same ways a login name may be — <c>CORP\alice</c>,
+/// <c>alice@CORP</c>, <c>alice@corp.example.com</c> — because the name an SSH server has to hand
+/// is whatever its own configuration calls the user, and that is frequently the domain-qualified
+/// form. All of them serve the one account's keys.
 /// </summary>
 public static class PublicKeyEndpoints
 {
@@ -22,19 +29,21 @@ public static class PublicKeyEndpoints
         string username,
         AppDbContext db,
         HttpResponse response,
+        IOptions<LdapOptions> ldapOptions,
         CancellationToken cancellationToken)
     {
         // Revocation has to take effect straight away: a cached copy of this file is a key that
         // was removed but still opens the door.
         response.Headers.CacheControl = "no-store";
 
-        if (!UsernamePolicy.IsValid(username))
+        // A name carrying some other directory's domain is not a name here, so it resolves to
+        // nothing rather than having its domain ignored.
+        if (!LoginName.TryParse(username, DirectoryDomains.From(ldapOptions.Value), out var login))
         {
             return Empty();
         }
 
-        var normalised = UsernamePolicy.Normalise(username);
-        var owner = await ResolveOwnerAsync(db, normalised, cancellationToken);
+        var owner = await ResolveOwnerAsync(db, login.Account, cancellationToken);
 
         // An unknown name, a disabled account and a user with no keys all return an empty
         // document rather than a 404. That keeps this endpoint from confirming who does and does

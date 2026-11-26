@@ -77,11 +77,21 @@ services:
       Ldap__UseSsl: "${LDAP_USE_SSL:-false}"
       Ldap__AllowPlaintextConnection: "${LDAP_ALLOW_PLAINTEXT:-true}"
       Ldap__SearchBase: "${LDAP_SEARCH_BASE:-dc=example,dc=org}"
-      Ldap__UserFilter: "${LDAP_USER_FILTER:-(&(objectClass=inetOrgPerson)(uid={username}))}"
+      # The domain this directory answers to. Without these, the only login name understood is
+      # the bare account name: EXAMPLE\alice, alice@EXAMPLE and alice@example.org are all
+      # refused, because a name qualified with an unrecognised domain is not treated as ours.
+      Ldap__NetBiosDomain: "${LDAP_NETBIOS_DOMAIN:-EXAMPLE}"
+      Ldap__DomainName: "${LDAP_DOMAIN_NAME:-example.org}"
+      # The development directory carries AD's own attributes (see dev/ldap/config), so these
+      # are the Active Directory filters unchanged rather than OpenLDAP-shaped substitutes.
+      Ldap__UserFilter: "${LDAP_USER_FILTER:-(&(objectCategory=person)(objectClass=user)(sAMAccountName={username}))}"
+      Ldap__UserPrincipalNameFilter: "${LDAP_UPN_FILTER:-(&(objectCategory=person)(objectClass=user)(userPrincipalName={username}))}"
       Ldap__LookupBindDn: "${LDAP_LOOKUP_BIND_DN:-cn=admin,dc=example,dc=org}"
       Ldap__LookupBindPassword: "${LDAP_LOOKUP_BIND_PASSWORD:-adminpassword}"
-      Ldap__UsernameAttribute: "${LDAP_USERNAME_ATTRIBUTE:-uid}"
-      Ldap__DisplayNameAttribute: "${LDAP_DISPLAY_NAME_ATTRIBUTE:-cn}"
+      Ldap__UsernameAttribute: "${LDAP_USERNAME_ATTRIBUTE:-sAMAccountName}"
+      Ldap__DisplayNameAttribute: "${LDAP_DISPLAY_NAME_ATTRIBUTE:-displayName}"
+      # Walking nested groups uses AD's LDAP_MATCHING_RULE_IN_CHAIN, which OpenLDAP does not
+      # implement. On a real domain controller leave this on.
       Ldap__UseNestedGroupMatching: "${LDAP_NESTED_GROUPS:-false}"
     ports:
       # Override APP_PORT to run a second stack alongside this one, as `docker compose -p`

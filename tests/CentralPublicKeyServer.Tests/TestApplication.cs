@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using CentralPublicKeyServer.Api.Data;
 using CentralPublicKeyServer.Api.Ldap;
+using CentralPublicKeyServer.Api.Users;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
@@ -52,6 +53,10 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
             ["App:ApplyMigrationsAtStartup"] = "false",
             ["Ldap:Host"] = "directory.example.com",
             ["Ldap:SearchBase"] = "dc=example,dc=com",
+            // The domain the stand-in directory answers to, so the qualified login name forms
+            // are the same ones a deployment against a real domain would accept.
+            ["Ldap:NetBiosDomain"] = TestDomain.NetBiosName,
+            ["Ldap:DomainName"] = TestDomain.DnsName,
         };
 
         for (var i = 0; i < Administrators.Count; i++)
@@ -75,6 +80,9 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
 
             services.RemoveAll<ILdapAuthenticator>();
             services.AddSingleton<ILdapAuthenticator>(Directory);
+
+            services.RemoveAll<IDirectoryLookup>();
+            services.AddSingleton<IDirectoryLookup>(Directory);
         });
     }
 
@@ -110,14 +118,32 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
     }
 }
 
+/// <summary>The domain the stand-in directory answers to.</summary>
+internal static class TestDomain
+{
+    public const string NetBiosName = "CORP";
+
+    public const string DnsName = "corp.example.com";
+
+    public static DirectoryDomains Domains { get; } = new(NetBiosName, DnsName, []);
+}
+
 /// <summary>
 /// Stands in for the directory. Tests say who exists and who is in the administrators group;
 /// no LDAP server is involved.
+///
+/// It takes the login name apart the way a directory would, so that a test signing in as
+/// CORP\alice exercises the same parsing the application does rather than a second copy of the
+/// rules written for the test.
 /// </summary>
-internal sealed class FakeDirectory : ILdapAuthenticator
+internal sealed class FakeDirectory : ILdapAuthenticator, IDirectoryLookup
 {
     private readonly Dictionary<string, (string Password, bool IsAdministrator)> _accounts = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Set to make every lookup report this instead of answering from the accounts.</summary>
+    public DirectoryLookupStatus? LookupStatusOverride { get; set; }
+
+    /// <summary>Adds an account to the directory. It has no account here until it signs in.</summary>
     public FakeDirectory Add(string username, string password = "pass", bool isDirectoryAdministrator = false)
     {
         _accounts[username] = (password, isDirectoryAdministrator);
@@ -129,17 +155,37 @@ internal sealed class FakeDirectory : ILdapAuthenticator
         string password,
         CancellationToken cancellationToken)
     {
-        if (!_accounts.TryGetValue(username, out var account) || account.Password != password)
+        // A name qualified with a domain this directory does not answer to is not a name here.
+        if (!LoginName.TryParse(username, TestDomain.Domains, out var login))
+        {
+            return Task.FromResult(LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials));
+        }
+
+        if (!_accounts.TryGetValue(login.Account, out var account) || account.Password != password)
         {
             return Task.FromResult(LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials));
         }
 
         return Task.FromResult(LdapAuthenticationResult.Success(new DirectoryUser(
-            Username: username,
-            DisplayName: username,
-            Email: $"{username}@example.com",
-            DistinguishedName: $"uid={username},dc=example,dc=com",
+            Username: login.Account,
+            DisplayName: login.Account,
+            Email: $"{login.Account}@{TestDomain.DnsName}",
+            DistinguishedName: $"CN={login.Account},OU=Users,DC=corp,DC=example,DC=com",
             IsDirectoryAdministrator: account.IsAdministrator)));
+    }
+
+    public Task<DirectoryAccountResult> FindAccountAsync(
+        string accountName,
+        CancellationToken cancellationToken)
+    {
+        if (LookupStatusOverride is { } status)
+        {
+            return Task.FromResult(new DirectoryAccountResult(status));
+        }
+
+        return Task.FromResult(_accounts.ContainsKey(accountName)
+            ? DirectoryAccountResult.Found(accountName)
+            : DirectoryAccountResult.NotFound);
     }
 }
 

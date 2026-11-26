@@ -1,0 +1,18 @@
+# Enough of the Active Directory schema for the development directory to answer the same
+# queries production does. Without this, dev would need its own inetOrgPerson/uid filters and
+# would stop exercising the code path that matters: every production deployment is AD or AD
+# compatible, so the filters in appsettings.json are the ones worth testing.
+#
+# The three attributes below are the ones this application reads or matches on. The OIDs are
+# Active Directory's own, so an entry seeded here looks to a client like the real thing.
+#
+# objectCategory is a DN in Active Directory, not a string. AD special-cases the short form, so
+# (objectCategory=person) works there; defining it as a string here is what lets the identical
+# filter work against OpenLDAP. It is the one deliberate inaccuracy in this file.
+dn: cn=adcompat,cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: adcompat
+olcAttributeTypes: ( 1.2.840.113556.1.4.221 NAME 'sAMAccountName' DESC 'AD logon name' EQUALITY caseIgnoreMatch SUBSTR caseIgnoreSubstringsMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+olcAttributeTypes: ( 1.2.840.113556.1.4.656 NAME 'userPrincipalName' DESC 'AD user principal name' EQUALITY caseIgnoreMatch SUBSTR caseIgnoreSubstringsMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+olcAttributeTypes: ( 1.2.840.113556.1.4.782 NAME 'objectCategory' DESC 'AD object category, as a string so the AD short form matches' EQUALITY caseIgnoreMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+olcObjectClasses: ( 1.2.840.113556.1.5.9 NAME 'user' DESC 'AD user account' SUP inetOrgPerson STRUCTURAL MAY ( sAMAccountName $ userPrincipalName $ objectCategory ) )

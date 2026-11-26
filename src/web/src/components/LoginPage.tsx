@@ -53,9 +53,13 @@ export default function LoginPage({ onSignedIn }: Props) {
                     autoComplete="username"
                     autoFocus
                     required
+                    aria-describedby="username-help"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                   />
+                  <div id="username-help" className="form-text">
+                    Your account name, with or without the domain.
+                  </div>
                 </div>
 
                 <div className="mb-4">

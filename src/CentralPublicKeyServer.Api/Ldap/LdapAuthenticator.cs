@@ -8,6 +8,11 @@ namespace CentralPublicKeyServer.Api.Ldap;
 /// <summary>
 /// Authenticates a user by binding to the directory as that user. No password is ever stored
 /// or cached here; a successful bind is the entire proof.
+///
+/// Written for Active Directory: accounts are found by sAMAccountName or userPrincipalName,
+/// group membership is read from memberOf, and nested groups are walked with AD's own matching
+/// rule. Every one of those is a configurable filter or attribute, so a directory that presents
+/// the same shapes works too, but the defaults assume AD.
 /// </summary>
 public sealed class LdapAuthenticator(
     IOptions<LdapOptions> options,
@@ -26,7 +31,10 @@ public sealed class LdapAuthenticator(
         string password,
         CancellationToken cancellationToken)
     {
-        if (!UsernamePolicy.IsValid(username))
+        // Accepts the bare account name, CORP\alice, alice@CORP and alice@corp.example.com. A
+        // name qualified with a domain this directory does not answer to is refused here rather
+        // than having its domain quietly dropped.
+        if (!LoginName.TryParse(username, DirectoryDomains.From(_options), out var login))
         {
             return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
         }
@@ -38,21 +46,17 @@ public sealed class LdapAuthenticator(
             return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
         }
 
+        var query = LdapUserQuery.For(login, _options);
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(_options.ConnectionTimeoutSeconds));
         var token = timeout.Token;
 
         try
         {
-            using var connection = CreateConnection();
-            await connection.ConnectAsync(_options.Host, _options.Port, token);
+            using var connection = await LdapConnections.ConnectAsync(_options, token);
 
-            if (_options.UseStartTls)
-            {
-                await connection.StartTlsAsync(token);
-            }
-
-            var userDn = await ResolveUserDnAsync(connection, username, token);
+            var userDn = await ResolveUserDnAsync(connection, query, token);
             if (userDn is null)
             {
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
@@ -64,17 +68,17 @@ public sealed class LdapAuthenticator(
             }
             catch (LdapException ex) when (ex.ResultCode is LdapException.InvalidCredentials)
             {
-                logger.LogInformation("Directory rejected credentials for {Username}.", username);
+                logger.LogInformation("Directory rejected credentials for {Account}.", login.Account);
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
             }
 
             // Everything from here runs as the user, so it can only read what they are allowed to.
-            var entry = await FindUserEntryAsync(connection, username, token);
+            var entry = await FindUserEntryAsync(connection, query.Filter, token);
             if (entry is null)
             {
                 logger.LogWarning(
-                    "User {Username} bound successfully but no directory entry matched the user filter.",
-                    username);
+                    "Account {Account} bound successfully but no directory entry matched the user filter.",
+                    login.Account);
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
             }
 
@@ -82,8 +86,8 @@ public sealed class LdapAuthenticator(
                 && !await IsMemberOfAsync(connection, entry.Dn, _options.RequiredGroupDn, token))
             {
                 logger.LogInformation(
-                    "User {Username} authenticated but is not a member of {RequiredGroup}.",
-                    username,
+                    "Account {Account} authenticated but is not a member of {RequiredGroup}.",
+                    login.Account,
                     _options.RequiredGroupDn);
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.NotAuthorised);
             }
@@ -95,16 +99,16 @@ public sealed class LdapAuthenticator(
                 && await IsMemberOfAsync(connection, entry.Dn, _options.AdminGroupDn, token);
 
             return LdapAuthenticationResult.Success(
-                BuildDirectoryUser(entry, username, isDirectoryAdministrator));
+                BuildDirectoryUser(entry, login.Account, isDirectoryAdministrator));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError("Directory request for {Username} timed out.", username);
+            logger.LogError("Directory request for {Account} timed out.", login.Account);
             return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.DirectoryUnavailable);
         }
         catch (LdapException ex)
         {
-            logger.LogError(ex, "Directory error while authenticating {Username}.", username);
+            logger.LogError(ex, "Directory error while authenticating {Account}.", login.Account);
             return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.DirectoryUnavailable);
         }
         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException)
@@ -114,57 +118,33 @@ public sealed class LdapAuthenticator(
         }
     }
 
-    private LdapConnection CreateConnection()
-    {
-        var connectionOptions = new LdapConnectionOptions();
-
-        if (_options.UseSsl)
-        {
-            connectionOptions.UseSsl();
-        }
-
-        if (!_options.ValidateServerCertificate)
-        {
-            connectionOptions.ConfigureRemoteCertificateValidationCallback((_, _, _, _) => true);
-        }
-
-        return new LdapConnection(connectionOptions)
-        {
-            ConnectionTimeout = _options.ConnectionTimeoutSeconds * 1000,
-        };
-    }
-
     /// <summary>
-    /// Works out the DN to bind as. With a lookup account configured the DN comes from the
-    /// directory, which keeps the application working regardless of how DNs are laid out;
+    /// Works out the name to bind as. With a lookup account configured the DN comes from the
+    /// directory, which keeps the application working regardless of how DNs are laid out and is
+    /// the only way a UPN whose prefix differs from the account name can be resolved at all;
     /// otherwise it is composed from the configured template.
     /// </summary>
     private async Task<string?> ResolveUserDnAsync(
         LdapConnection connection,
-        string username,
+        LdapUserQuery query,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(_options.LookupBindDn))
         {
-            return _options.BindDnFormat.Replace("{username}", username, StringComparison.Ordinal);
+            return query.BindName;
         }
 
         await connection.BindAsync(_options.LookupBindDn, _options.LookupBindPassword ?? string.Empty, cancellationToken);
 
-        var entry = await FindUserEntryAsync(connection, username, cancellationToken);
+        var entry = await FindUserEntryAsync(connection, query.Filter, cancellationToken);
         return entry?.Dn;
     }
 
     private async Task<LdapEntry?> FindUserEntryAsync(
         LdapConnection connection,
-        string username,
+        string filter,
         CancellationToken cancellationToken)
     {
-        var filter = _options.UserFilter.Replace(
-            "{username}",
-            LdapFilterEncoder.Escape(username),
-            StringComparison.Ordinal);
-
         string[] attributes =
         [
             _options.UsernameAttribute,
@@ -178,10 +158,10 @@ public sealed class LdapAuthenticator(
             filter,
             attributes,
             typesOnly: false,
-            BuildSearchConstraints(),
+            LdapConnections.Constraints(),
             cancellationToken);
 
-        return await FirstEntryOrDefaultAsync(results, cancellationToken);
+        return await LdapConnections.FirstEntryOrDefaultAsync(results, cancellationToken);
     }
 
     /// <summary>Tests one group membership for an already-located entry.</summary>
@@ -201,19 +181,19 @@ public sealed class LdapAuthenticator(
             filter,
             [_options.UsernameAttribute],
             typesOnly: false,
-            BuildSearchConstraints(),
+            LdapConnections.Constraints(),
             cancellationToken);
 
-        return await FirstEntryOrDefaultAsync(results, cancellationToken) is not null;
+        return await LdapConnections.FirstEntryOrDefaultAsync(results, cancellationToken) is not null;
     }
 
-    private DirectoryUser BuildDirectoryUser(LdapEntry entry, string loginName, bool isDirectoryAdministrator)
+    private DirectoryUser BuildDirectoryUser(LdapEntry entry, string loginAccount, bool isDirectoryAdministrator)
     {
-        // Prefer the directory's own spelling of the name so the public URL is stable no matter
-        // how the user capitalised their login, but fall back to what they typed if the
-        // attribute is missing or does not fit the URL character set.
+        // The directory's own sAMAccountName is the canonical identity, which is what makes all
+        // four spellings of a login name land on one account and one public URL. Falling back to
+        // what was typed covers a directory that does not publish the attribute.
         var directoryName = entry.GetStringValueOrDefault(_options.UsernameAttribute, string.Empty);
-        var username = UsernamePolicy.IsValid(directoryName) ? directoryName : loginName;
+        var username = UsernamePolicy.IsValid(directoryName) ? directoryName : loginAccount;
 
         return new DirectoryUser(
             Username: UsernamePolicy.Normalise(username),
@@ -221,33 +201,6 @@ public sealed class LdapAuthenticator(
             Email: NullIfEmpty(entry.GetStringValueOrDefault(_options.EmailAttribute, string.Empty)),
             DistinguishedName: entry.Dn,
             IsDirectoryAdministrator: isDirectoryAdministrator);
-    }
-
-    private static LdapSearchConstraints BuildSearchConstraints() => new()
-    {
-        // Referrals from a domain root would need a second set of credentials to chase, and the
-        // entry we want is always inside the configured search base.
-        ReferralFollowing = false,
-        MaxResults = 2,
-    };
-
-    private static async Task<LdapEntry?> FirstEntryOrDefaultAsync(
-        ILdapSearchResults results,
-        CancellationToken cancellationToken)
-    {
-        while (await results.HasMoreAsync(cancellationToken))
-        {
-            try
-            {
-                return await results.NextAsync(cancellationToken);
-            }
-            catch (LdapReferralException)
-            {
-                // AD reports unchased referrals as entries in the result set; skip past them.
-            }
-        }
-
-        return null;
     }
 
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value;

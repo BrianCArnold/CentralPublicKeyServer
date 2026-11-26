@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.Extensions.Options;
@@ -109,6 +110,20 @@ public sealed class LdapAuthenticator(
         catch (LdapException ex)
         {
             logger.LogError(ex, "Directory error while authenticating {Account}.", login.Account);
+            return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.DirectoryUnavailable);
+        }
+        catch (AuthenticationException ex)
+        {
+            // The TLS handshake failed, so nothing was sent and nothing is wrong with the
+            // credentials. Worth its own message: an expired or untrusted certificate on the
+            // directory is otherwise indistinguishable from the server being down.
+            logger.LogError(
+                ex,
+                "TLS to the directory at {Host}:{Port} failed. Check the server's certificate: "
+                + "it must be in date, carry this host name in a subjectAltName, and chain to a "
+                + "CA this machine trusts.",
+                _options.Host,
+                _options.Port);
             return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.DirectoryUnavailable);
         }
         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException)

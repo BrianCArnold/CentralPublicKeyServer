@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.Extensions.Options;
@@ -72,6 +73,17 @@ public sealed class LdapDirectoryLookup(
         catch (LdapException ex)
         {
             logger.LogError(ex, "Directory error while looking up {Account}.", account);
+            return DirectoryAccountResult.Unavailable;
+        }
+        catch (AuthenticationException ex)
+        {
+            logger.LogError(
+                ex,
+                "TLS to the directory at {Host}:{Port} failed while looking up {Account}. "
+                + "Check the server's certificate.",
+                _options.Host,
+                _options.Port,
+                account);
             return DirectoryAccountResult.Unavailable;
         }
         catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException)

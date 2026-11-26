@@ -21,7 +21,12 @@ services:
       retries: 20
 
   # Development directory only. Point Ldap:* at your real domain controller for anything real.
+  #
+  # Behind a profile so that a deployment pointed at a real domain controller does not also
+  # start a throwaway directory it will never talk to. Bring it up with
+  # `docker compose --profile dev-ldap up -d`, which is what the README has always said.
   openldap:
+    profiles: ["dev-ldap"]
     # Bitnami moved its community images to the bitnamilegacy namespace.
     image: bitnamilegacy/openldap:2.6
     restart: unless-stopped
@@ -53,7 +58,10 @@ services:
       mariadb:
         condition: service_healthy
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      # Development loads appsettings.Development.json, which points at the throwaway directory.
+      # Set ASPNETCORE_ENVIRONMENT=Production in .env when pointing at a real domain controller
+      # so that nothing is quietly inherited from the development settings.
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
       ASPNETCORE_HTTP_PORTS: "8080"
       ConnectionStrings__Default: "Server=mariadb;Port=3306;Database=cpks;User Id=cpks;Password=${MARIADB_PASSWORD:-cpks};"
       App__ApplyMigrationsAtStartup: "true"
@@ -70,12 +78,21 @@ services:
       # from an optional variable here: an environment variable outranks appsettings*.json
       # and arrays merge by index, so an unset variable overwrites the first configured
       # administrator with an empty string and silently empties the list.
-      Ldap__AdminGroupDn: "${LDAP_ADMIN_GROUP_DN:-cn=key-admins,ou=groups,dc=example,dc=org}"
+      #
+      # Written with ${VAR-default} rather than ${VAR:-default} deliberately: the second form
+      # treats an empty value as absent, so setting LDAP_ADMIN_GROUP_DN= in .env to mean "no
+      # directory administrators" would silently leave the development group below in place.
+      # With this form, unset means the development default and empty means empty.
+      Ldap__AdminGroupDn: "${LDAP_ADMIN_GROUP_DN-cn=key-admins,ou=groups,dc=example,dc=org}"
       # Terminating TLS at a proxy in front of this container is the expected deployment.
       Ldap__Host: "${LDAP_HOST:-openldap}"
       Ldap__Port: "${LDAP_PORT:-1389}"
       Ldap__UseSsl: "${LDAP_USE_SSL:-false}"
       Ldap__AllowPlaintextConnection: "${LDAP_ALLOW_PLAINTEXT:-true}"
+      # Turning this off keeps the connection encrypted but stops it proving who answered, so a
+      # bind — and the password in it — can be intercepted. Only for a throwaway directory.
+      Ldap__ValidateServerCertificate: "${LDAP_VALIDATE_CERT:-true}"
+      Ldap__RequiredGroupDn: "${LDAP_REQUIRED_GROUP_DN:-}"
       Ldap__SearchBase: "${LDAP_SEARCH_BASE:-dc=example,dc=org}"
       # The domain this directory answers to. Without these, the only login name understood is
       # the bare account name: EXAMPLE\alice, alice@EXAMPLE and alice@example.org are all

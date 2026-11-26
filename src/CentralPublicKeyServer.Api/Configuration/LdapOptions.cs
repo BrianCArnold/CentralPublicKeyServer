@@ -42,10 +42,42 @@ public sealed class LdapOptions
     public string SearchBase { get; set; } = string.Empty;
 
     /// <summary>
-    /// Filter used to locate the user account. "{username}" is replaced with the escaped login name.
-    /// AD default matches on sAMAccountName; OpenLDAP installs usually want "(&amp;(objectClass=inetOrgPerson)(uid={username}))".
+    /// NetBIOS domain name, as used in a down-level logon name such as "CORP\alice". Leave empty
+    /// to refuse that form. It is also substituted for "{domain}" in <see cref="BindDnFormat"/>.
     /// </summary>
-    public string UserFilter { get; set; } = "(&(objectClass=user)(sAMAccountName={username}))";
+    public string NetBiosDomain { get; set; } = string.Empty;
+
+    /// <summary>
+    /// DNS domain name, which is the usual user principal name suffix: the "corp.example.com" of
+    /// "alice@corp.example.com". Leave empty to refuse names qualified that way.
+    /// </summary>
+    public string DomainName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Further UPN suffixes the forest issues. Active Directory lets a forest publish alternative
+    /// suffixes so that people sign in as "alice@example.org" while the domain is
+    /// "corp.example.com"; list those here or names using them are refused.
+    /// </summary>
+    public string[] AdditionalUpnSuffixes { get; set; } = [];
+
+    /// <summary>
+    /// Filter used to locate the user account by its sAMAccountName. "{username}" is replaced
+    /// with the escaped account name. objectCategory is matched first because it is indexed and
+    /// single-valued in AD, which is what makes this the cheap form of the query there.
+    /// </summary>
+    public string UserFilter { get; set; } =
+        "(&(objectCategory=person)(objectClass=user)(sAMAccountName={username}))";
+
+    /// <summary>
+    /// Filter used when the login name was typed as a user principal name. "{username}" is
+    /// replaced with the escaped, whole UPN.
+    ///
+    /// This is a separate filter rather than the same one against a different attribute because
+    /// a user's UPN prefix need not equal their sAMAccountName: matching "alice@corp.example.com"
+    /// on sAMAccountName could find an unrelated account that happens to be called alice.
+    /// </summary>
+    public string UserPrincipalNameFilter { get; set; } =
+        "(&(objectCategory=person)(objectClass=user)(userPrincipalName={username}))";
 
     /// <summary>
     /// Optional read-only account used to resolve a login name to a DN before binding as the user.
@@ -56,10 +88,13 @@ public sealed class LdapOptions
     public string? LookupBindPassword { get; set; }
 
     /// <summary>
-    /// Used when no lookup account is configured: "{username}" is replaced with the login name.
-    /// Typical AD value is "{username}@corp.example.com" or "CORP\\{username}".
+    /// Used when no lookup account is configured. Active Directory accepts a DN, a user principal
+    /// name or a down-level logon name as the bind name, so the placeholders are "{upn}" for
+    /// "alice@corp.example.com", "{domain}" for the NetBIOS name and "{username}" for the bare
+    /// account name: "CORP\\{username}" and "CN={username},OU=Users,DC=corp,DC=example,DC=com"
+    /// are both reasonable values.
     /// </summary>
-    public string BindDnFormat { get; set; } = "{username}@example.com";
+    public string BindDnFormat { get; set; } = "{upn}";
 
     /// <summary>
     /// Optional DN of a group the user must belong to. Nested groups are honoured on AD

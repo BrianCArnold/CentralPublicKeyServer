@@ -49,6 +49,7 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 
 builder.Services.AddScoped<SshPublicKeyParser>();
 builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
+builder.Services.AddScoped<IDirectoryLookup, LdapDirectoryLookup>();
 builder.Services.AddScoped<AntiforgeryValidationFilter>();
 builder.Services.AddScoped<ActiveUserFilter>();
 

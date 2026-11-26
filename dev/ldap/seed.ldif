@@ -1,5 +1,14 @@
 # Development directory only: these passwords are in source control on purpose.
 # Point Ldap:* at a real domain controller for anything that matters.
+#
+# The accounts are shaped like Active Directory ones — objectClass: user, sAMAccountName,
+# userPrincipalName, objectCategory — because every production deployment is AD or AD
+# compatible. dev/ldap/config/05-ad-compat-schema.ldif adds those attributes to OpenLDAP, which
+# is what lets this directory answer the same filters a domain controller would, so development
+# exercises the production configuration rather than an OpenLDAP-shaped variant of it.
+#
+# The domain is EXAMPLE / example.org, matching Ldap:NetBiosDomain and Ldap:DomainName. Each of
+# alice, EXAMPLE\alice, alice@EXAMPLE and alice@example.org signs in as the same account.
 
 dn: dc=example,dc=org
 objectClass: dcObject
@@ -16,26 +25,61 @@ objectClass: organizationalUnit
 ou: groups
 
 dn: cn=alice,ou=users,dc=example,dc=org
-objectClass: inetOrgPerson
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+objectCategory: person
 cn: alice
 sn: Anderson
 uid: alice
+sAMAccountName: alice
+userPrincipalName: alice@example.org
 displayName: Alice Anderson
 mail: alice@example.org
 userPassword: alicepass
 
 dn: cn=bob,ou=users,dc=example,dc=org
-objectClass: inetOrgPerson
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+objectCategory: person
 cn: bob
 sn: Brown
 uid: bob
+sAMAccountName: bob
+userPrincipalName: bob@example.org
 displayName: Bob Brown
 mail: bob@example.org
 userPassword: bobpass
 
+# Carol never signs in here, which is the point of her. She is what most of a real directory
+# looks like to this application: an account it has no row for and knows nothing about. Try
+# adding "carol" as an alias on another account — it is refused, because the alias check asks
+# the directory and not just the local tables.
+dn: cn=carol,ou=users,dc=example,dc=org
+objectClass: top
+objectClass: person
+objectClass: organizationalPerson
+objectClass: user
+objectCategory: person
+cn: carol
+sn: Clark
+uid: carol
+sAMAccountName: carol
+userPrincipalName: carol@example.org
+displayName: Carol Clark
+mail: carol@example.org
+userPassword: carolpass
+
 # Set Ldap:RequiredGroupDn to this DN (the full DN, not the bare cn) to try the group
 # restriction. It works here because dev/ldap/config enables the memberof overlay; Active
 # Directory provides memberOf out of the box.
+#
+# Groups stay groupOfNames rather than AD's group class: the application never looks at a
+# group's objectClass, only at memberOf on the user, so emulating that part would add schema
+# without exercising any more of the code.
 dn: cn=ssh-users,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: ssh-users
@@ -49,6 +93,10 @@ member: cn=alice,ou=users,dc=example,dc=org
 # The DN has to be the full one below, not the bare cn: LdapAuthenticator searches
 # (memberOf=<this dn>). memberOf is maintained by the memberof overlay, which dev/ldap/config
 # switches on before this file is loaded; Active Directory provides it without an overlay.
+#
+# Nested groups are the one AD behaviour this directory cannot show: walking them uses AD's
+# LDAP_MATCHING_RULE_IN_CHAIN, which OpenLDAP does not implement, so Ldap:UseNestedGroupMatching
+# is off in development and on by default everywhere else.
 dn: cn=key-admins,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: key-admins

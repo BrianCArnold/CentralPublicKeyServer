@@ -28,7 +28,7 @@ configuration and the directory alone — see [Administration](#administration).
 You need the .NET 10 SDK, Node 20+, and Docker.
 
 ```sh
-# MariaDB, plus a throwaway LDAP directory with two test accounts
+# MariaDB, plus a throwaway directory holding the test accounts
 docker compose up -d mariadb
 docker compose --profile dev-ldap up -d openldap
 
@@ -40,8 +40,21 @@ dotnet run --project src/CentralPublicKeyServer.Api
 ```
 
 Open <http://localhost:5080> and sign in as `alice` / `alicepass` (or `bob` / `bobpass`). Those
-accounts come from `dev/ldap/seed.ldif`. `alice` is an administrator in Development, which is
-set in `appsettings.Development.json` and nowhere else.
+accounts come from `dev/ldap/seed.ldif`, and `EXAMPLE\alice`, `alice@EXAMPLE` and
+`alice@example.org` all work too. `alice` is an administrator by being a member of
+`cn=key-admins`, which `appsettings.Development.json` names in `Ldap:AdminGroupDn`.
+
+The directory is OpenLDAP, but the accounts in it are shaped like Active Directory ones —
+`objectClass: user`, `sAMAccountName`, `userPrincipalName`, `objectCategory` — because every
+production deployment is AD or AD compatible. `dev/ldap/config` adds those attributes to
+OpenLDAP and switches on the memberof overlay, so development runs the same filters and the same
+group lookups production does instead of an OpenLDAP-shaped variant of them. The two AD
+behaviours it cannot reproduce are nested group matching, which needs AD's
+`LDAP_MATCHING_RULE_IN_CHAIN`, and a real DN-valued `objectCategory`.
+
+There is a third account, `carol`, that exists only in the directory. She is there to be the
+thing the alias check has to catch: try adding `carol` as an alias on `alice` and it is refused,
+because a name belonging to somebody in the directory cannot be handed to somebody else.
 
 If something else on your machine already uses port 3306:
 
@@ -81,25 +94,58 @@ Settings come from `appsettings.json`, environment variables (`App__PublicBaseUr
 | `AllowPlaintextConnection` | Permits an unencrypted bind. The application refuses to start without it when neither TLS option is on, because a bind sends the user's password. |
 | `ValidateServerCertificate` | Leave on. Turning it off makes the bind interceptable. |
 | `SearchBase` | Where user searches start, e.g. `DC=corp,DC=example,DC=com`. |
-| `UserFilter` | `{username}` is replaced with the escaped login name. |
-| `LookupBindDn` / `LookupBindPassword` | Optional read-only account used to find the user's DN before binding as them. Leave empty to use `BindDnFormat` instead. |
-| `BindDnFormat` | Used when there is no lookup account, e.g. `{username}@corp.example.com`. |
-| `RequiredGroupDn` | Optional group the user must belong to. |
-| `AdminGroupDn` | Optional group whose members are administrators of this application. Read at sign-in. |
+| `NetBiosDomain` | The short domain name, e.g. `CORP`. Required to accept `CORP\alice` and `alice@CORP`. |
+| `DomainName` | The DNS domain, e.g. `corp.example.com`. Required to accept `alice@corp.example.com`. |
+| `AdditionalUpnSuffixes` | Further UPN suffixes the forest issues, for people who sign in as `alice@example.org` while the domain is `corp.example.com`. |
+| `UserFilter` | Finds the account by its account name. `{username}` is replaced with the escaped name. |
+| `UserPrincipalNameFilter` | Finds the account by UPN, used when the name was typed as one. `{username}` is replaced with the whole escaped UPN. |
+| `LookupBindDn` / `LookupBindPassword` | Read-only account used to find the user's DN before binding as them, and to check new aliases against the directory. Leave empty to use `BindDnFormat` instead, at the cost of being unable to add aliases. |
+| `BindDnFormat` | Used when there is no lookup account. `{upn}`, `{domain}` and `{username}` are substituted, so `{upn}`, `{domain}\{username}` and a DN template all work. |
+| `RequiredGroupDn` | Optional group the user must belong to. Full DN. |
+| `AdminGroupDn` | Optional group whose members are administrators of this application. Full DN, read at sign-in. |
 | `UseNestedGroupMatching` | Uses AD's `LDAP_MATCHING_RULE_IN_CHAIN` so nested groups count. Turn off for OpenLDAP. |
-| `UsernameAttribute` | The attribute whose value becomes the name in the public URL. `sAMAccountName` on AD, `uid` on OpenLDAP. |
+| `UsernameAttribute` | The attribute whose value becomes the name in the public URL. `sAMAccountName` on AD. |
 
-A typical Active Directory setup:
+A typical Active Directory setup, which is close to the shipped defaults:
 
 ```sh
 Ldap__Host=dc01.corp.example.com
 Ldap__Port=636
 Ldap__UseSsl=true
 Ldap__SearchBase="DC=corp,DC=example,DC=com"
-Ldap__UserFilter="(&(objectClass=user)(sAMAccountName={username}))"
-Ldap__BindDnFormat="{username}@corp.example.com"
+Ldap__NetBiosDomain=CORP
+Ldap__DomainName=corp.example.com
+Ldap__LookupBindDn="CN=svc-cpks,OU=Service Accounts,DC=corp,DC=example,DC=com"
+Ldap__LookupBindPassword=...
 Ldap__RequiredGroupDn="CN=SSH Users,OU=Groups,DC=corp,DC=example,DC=com"
 ```
+
+### Login names
+
+An account answers to every name Active Directory knows it by. All four of these sign in as the
+same person, and all four work as `/keys/...` addresses:
+
+| Form | Example | Matched on |
+| --- | --- | --- |
+| Account name | `alice` | `sAMAccountName` |
+| Down-level logon name | `CORP\alice` | `sAMAccountName` |
+| NetBIOS domain after the @ | `alice@CORP` | `sAMAccountName` |
+| User principal name | `alice@corp.example.com` | `userPrincipalName` |
+
+The last one is matched on its own attribute rather than having the prefix compared against
+`sAMAccountName`, because the two need not be equal: an account whose UPN is
+`alice.anderson@corp.example.com` but whose account name is `aanderson` would otherwise either
+fail to resolve or, worse, resolve to a different person called `alice.anderson`.
+
+A name qualified with a domain that is not configured is refused rather than having its domain
+ignored, so `alice@somewhere-else.example` is not a way to sign in as `alice` here. That also
+means a deployment with neither `NetBiosDomain` nor `DomainName` set accepts only bare account
+names.
+
+Whichever form is typed, the directory's own `sAMAccountName` is what gets stored and what
+appears in the public URL, so one account always has one key page. In a URL the backslash should
+be written `%5C` — `curl` and sshd send a raw one happily, but some HTTP clients, `System.Uri`
+among them, rewrite it to a forward slash before the request leaves.
 
 ### `App`
 
@@ -228,6 +274,17 @@ another user's servers already honour. An alias cannot take a name that is alrea
 another alias, and a real username always wins over an alias when both could match, so an account
 can never be shadowed. Users can see their own aliases on their page but have no way to change
 them.
+
+A new alias is also checked against the directory, not just against the accounts here. This
+application only has a row for somebody once they have signed in, and most of a domain never
+has, so the local tables alone would happily let an alias take the name of a real person who has
+simply not visited yet — publishing one person's keys at another person's address until the day
+the real owner signs in and finds their page occupied. The check matches the name against both
+`sAMAccountName` and the UPN prefix, since either is a name that account answers to.
+
+That lookup needs `LookupBindDn`, and when it cannot be made — no lookup account configured, or
+the directory not answering — adding an alias is refused rather than allowed through unchecked.
+Aliases are rare and deliberate; an unnoticed collision is neither.
 
 ## Notes on the choices made
 

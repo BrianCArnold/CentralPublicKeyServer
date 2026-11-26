@@ -1,6 +1,7 @@
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Contracts;
 using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -188,6 +189,7 @@ public static class AdminEndpoints
         HttpContext httpContext,
         AppDbContext db,
         IOptions<AppOptions> appOptions,
+        IDirectoryLookup directory,
         ILogger<Program> logger,
         CancellationToken cancellationToken)
     {
@@ -220,6 +222,39 @@ public static class AdminEndpoints
         if (await db.UserAliases.AnyAsync(a => a.Alias == alias, cancellationToken))
         {
             return Results.Conflict(new ErrorResponse("That alias is already in use."));
+        }
+
+        // The two checks above only see accounts that have signed in here at least once. Most of
+        // the directory has not, so the directory itself has to be asked as well: an alias on a
+        // name that belongs to somebody in AD would publish one person's keys at another
+        // person's address, and would keep doing it until that person first signed in.
+        var inDirectory = await directory.FindAccountAsync(alias, cancellationToken);
+
+        switch (inDirectory.Status)
+        {
+            case DirectoryLookupStatus.Found:
+                return Results.Conflict(new ErrorResponse(
+                    "That name belongs to a directory account, so it cannot be used as an alias."));
+
+            // Both of the remaining failures are refusals rather than warnings. Letting the alias
+            // through unchecked is exactly the collision this lookup exists to prevent, and an
+            // alias is rare enough that waiting for the directory costs little.
+            case DirectoryLookupStatus.NotConfigured:
+                logger.LogError(
+                    "Refused alias {Alias} because no directory lookup account is configured.",
+                    alias);
+                return Results.Json(
+                    new ErrorResponse(
+                        "Aliases cannot be checked against the directory because no lookup account is "
+                        + "configured. Set Ldap:LookupBindDn and Ldap:LookupBindPassword."),
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            case DirectoryLookupStatus.Unavailable:
+                return Results.Json(
+                    new ErrorResponse(
+                        "The directory is not responding, so this name cannot be checked against it. "
+                        + "Try again shortly."),
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
         var entity = new UserAlias

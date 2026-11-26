@@ -1,0 +1,10 @@
+/* Bootstrap does the work; this is only what Bootstrap has no class for. */
+
+.key-line {
+  word-break: break-all;
+  font-size: 0.8125rem;
+}
+
+.fingerprint {
+  font-size: 0.8125rem;
+}

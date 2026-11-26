@@ -1,0 +1,41 @@
+# Development directory only: these passwords are in source control on purpose.
+# Point Ldap:* at a real domain controller for anything that matters.
+
+dn: dc=example,dc=org
+objectClass: dcObject
+objectClass: organization
+dc: example
+o: Example Org
+
+dn: ou=users,dc=example,dc=org
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=alice,ou=users,dc=example,dc=org
+objectClass: inetOrgPerson
+cn: alice
+sn: Anderson
+uid: alice
+displayName: Alice Anderson
+mail: alice@example.org
+userPassword: alicepass
+
+dn: cn=bob,ou=users,dc=example,dc=org
+objectClass: inetOrgPerson
+cn: bob
+sn: Brown
+uid: bob
+displayName: Bob Brown
+mail: bob@example.org
+userPassword: bobpass
+
+# Set Ldap:RequiredGroupDn to this DN to try the group restriction. OpenLDAP needs the memberof
+# overlay for that check to work; Active Directory provides memberOf out of the box.
+dn: cn=ssh-users,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: ssh-users
+member: cn=alice,ou=users,dc=example,dc=org

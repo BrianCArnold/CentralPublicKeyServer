@@ -1,0 +1,186 @@
+# Central Public Key Server
+
+A small self-service site where people sign in with their domain account and publish their SSH
+public keys. Each user's keys are then served at `https://<domain>/keys/<username>` as a plain
+text file, one key per line, ready for an SSH server to use as `authorized_keys`.
+
+- **Backend** — ASP.NET Core 10 minimal API
+- **Frontend** — React 18 + Vite, styled with stock Bootstrap 5
+- **Database** — MariaDB via EF Core (Pomelo provider)
+- **Authentication** — LDAP / Active Directory bind; no passwords are stored by this application
+
+## How it works
+
+1. A user signs in. The application binds to the directory as that user; a successful bind is the
+   whole proof. A row is created locally on first sign-in to hold their keys, and their display
+   name and email are refreshed from the directory on each sign-in.
+2. The user pastes public keys. Each one is decoded and checked before it is stored.
+3. `GET /keys/<username>` returns that user's enabled keys as `text/plain`.
+
+Only the last step is public. Everything else requires a session.
+
+## Running it locally
+
+You need the .NET 10 SDK, Node 20+, and Docker.
+
+```sh
+# MariaDB, plus a throwaway LDAP directory with two test accounts
+docker compose up -d mariadb
+docker compose --profile dev-ldap up -d openldap
+
+# Front end
+cd src/web && npm install && npm run build && cd ../..
+
+# API (applies migrations on startup in Development)
+dotnet run --project src/CentralPublicKeyServer.Api
+```
+
+Open <http://localhost:5080> and sign in as `alice` / `alicepass` (or `bob` / `bobpass`). Those
+accounts come from `dev/ldap/seed.ldif`.
+
+If something else on your machine already uses port 3306:
+
+```sh
+MARIADB_PORT=3307 docker compose up -d mariadb
+ConnectionStrings__Default="Server=localhost;Port=3307;Database=cpks;User Id=cpks;Password=cpks;" \
+  dotnet run --project src/CentralPublicKeyServer.Api
+```
+
+### Working on the front end
+
+`npm run dev` starts Vite on port 5173 and proxies `/api` and `/keys` to the API on port 5080, so
+run both side by side. `npm run build` writes into the API's `wwwroot`, which is how a single
+process serves the app in production.
+
+### Tests
+
+```sh
+dotnet test
+```
+
+The key parser is tested against real `ssh-keygen` output, including a check that the fingerprints
+it computes match the ones `ssh-keygen -l` reports.
+
+## Configuration
+
+Settings come from `appsettings.json`, environment variables (`App__PublicBaseUrl`,
+`Ldap__Host`, and so on), or user secrets. **Do not put directory credentials in
+`appsettings.json`** — use environment variables or a secret store.
+
+### `Ldap`
+
+| Setting | Meaning |
+| --- | --- |
+| `Host`, `Port` | Directory server. 636 for LDAPS, 389 for StartTLS or plain. |
+| `UseSsl` / `UseStartTls` | Encrypt the connection. Set one, not both. |
+| `AllowPlaintextConnection` | Permits an unencrypted bind. The application refuses to start without it when neither TLS option is on, because a bind sends the user's password. |
+| `ValidateServerCertificate` | Leave on. Turning it off makes the bind interceptable. |
+| `SearchBase` | Where user searches start, e.g. `DC=corp,DC=example,DC=com`. |
+| `UserFilter` | `{username}` is replaced with the escaped login name. |
+| `LookupBindDn` / `LookupBindPassword` | Optional read-only account used to find the user's DN before binding as them. Leave empty to use `BindDnFormat` instead. |
+| `BindDnFormat` | Used when there is no lookup account, e.g. `{username}@corp.example.com`. |
+| `RequiredGroupDn` | Optional group the user must belong to. |
+| `UseNestedGroupMatching` | Uses AD's `LDAP_MATCHING_RULE_IN_CHAIN` so nested groups count. Turn off for OpenLDAP. |
+| `UsernameAttribute` | The attribute whose value becomes the name in the public URL. `sAMAccountName` on AD, `uid` on OpenLDAP. |
+
+A typical Active Directory setup:
+
+```sh
+Ldap__Host=dc01.corp.example.com
+Ldap__Port=636
+Ldap__UseSsl=true
+Ldap__SearchBase="DC=corp,DC=example,DC=com"
+Ldap__UserFilter="(&(objectClass=user)(sAMAccountName={username}))"
+Ldap__BindDnFormat="{username}@corp.example.com"
+Ldap__RequiredGroupDn="CN=SSH Users,OU=Groups,DC=corp,DC=example,DC=com"
+```
+
+### `App`
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `PublicBaseUrl` | request host | The base URL shown to users for their key page. Set this when behind a proxy. |
+| `RequireHttps` | `true` | Redirects HTTP, sends HSTS, and marks cookies `Secure`. See the deployment note below. |
+| `TrustProxyHeaders` | `false` | Honour `X-Forwarded-For` / `X-Forwarded-Proto`. Only enable when the app is reachable solely through your proxy. |
+| `SessionLifetimeMinutes` | `480` | Sliding session lifetime. |
+| `MaxKeysPerUser` | `25` | |
+| `LoginAttemptsPerMinute` | `10` | Per client address. |
+| `AllowedKeyTypes` | Ed25519, ECDSA, RSA | Algorithms accepted on upload. `ssh-dss` is absent deliberately. |
+| `MinimumRsaKeySizeBits` | `2048` | |
+| `ApplyMigrationsAtStartup` | `false` | Convenient in containers; prefer running migrations deliberately elsewhere. |
+
+### Database
+
+```sh
+ConnectionStrings__Default="Server=db;Port=3306;Database=cpks;User Id=cpks;Password=...;"
+Database__ServerVersion="11.4.0-mariadb"
+```
+
+`ServerVersion` is pinned rather than auto-detected so the application still starts when the
+database is slow to come up. Set it to match your server.
+
+Migrations are not applied automatically unless you ask for it:
+
+```sh
+dotnet ef database update --project src/CentralPublicKeyServer.Api
+```
+
+## Deploying
+
+```sh
+docker compose --profile app up -d --build
+```
+
+Put a TLS-terminating reverse proxy in front of the container. The compose file sets
+`App__RequireHttps=false` because the proxy handles TLS and talks to the container over plain
+HTTP; set `REQUIRE_HTTPS=true` if the application terminates TLS itself. With
+`App__TrustProxyHeaders=true` the app reads `X-Forwarded-Proto`, so make sure your proxy sets it
+and that the container is not reachable directly.
+
+See [docs/sshd-integration.md](docs/sshd-integration.md) for wiring the published keys into
+`sshd`.
+
+## API
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/keys/{username}` | none | The published keys, as `text/plain` |
+| `POST` | `/api/auth/login` | none | Sign in against the directory |
+| `POST` | `/api/auth/logout` | session | Sign out |
+| `GET` | `/api/auth/me` | session | The current user |
+| `GET` | `/api/keys` | session | The caller's keys |
+| `POST` | `/api/keys` | session | Add a key |
+| `PATCH` | `/api/keys/{id}` | session | Rename, enable or disable a key |
+| `DELETE` | `/api/keys/{id}` | session | Remove a key |
+| `GET` | `/healthz` | none | Liveness, including a database check |
+
+State-changing `/api` calls require the anti-forgery token: the server sets it in a readable
+`XSRF-TOKEN` cookie and expects it back in the `X-XSRF-TOKEN` header.
+
+## Notes on the choices made
+
+**Uploaded keys are parsed, not just pattern-matched.** The base64 body is decoded and the
+algorithm name inside the blob must match the one on the line, so a key cannot claim to be
+something it is not. RSA keys below `MinimumRsaKeySizeBits` are refused, as is anything outside
+`AllowedKeyTypes`.
+
+**`authorized_keys` option fields are refused.** A line such as
+`command="..." ssh-rsa AAAA...` is rejected rather than stored, because the published file is
+consumed as an `authorized_keys` file and options in it would be honoured by the SSH server.
+Comments are reduced to a single line of printable characters for the same reason.
+
+**Pasting a private key is caught and refused** with a message saying so, rather than being
+stored as an unparsable blob.
+
+**The public endpoint returns an empty document for an unknown user**, not a 404. That keeps it
+from confirming who does and does not have an account, and means a fetch script has one success
+case to handle instead of two. It also sends `Cache-Control: no-store`, so removing a key takes
+effect on the next login rather than whenever a cache expires.
+
+**Keys can be disabled instead of deleted.** A disabled key stays on record but is left out of
+the published file, which is useful when you want to revoke access without losing track of what
+the key was.
+
+**Login names are held to `[A-Za-z0-9._-]`.** The same string ends up in an LDAP filter, a
+database lookup and a public URL path; one conservative rule covers all three, alongside proper
+RFC 4515 escaping of the filter value.

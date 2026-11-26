@@ -1,0 +1,178 @@
+using System.Threading.RateLimiting;
+using CentralPublicKeyServer.Api.Configuration;
+using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.Endpoints;
+using CentralPublicKeyServer.Api.Ldap;
+using CentralPublicKeyServer.Api.Ssh;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddOptions<AppOptions>()
+    .Bind(builder.Configuration.GetSection(AppOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<LdapOptions>()
+    .Bind(builder.Configuration.GetSection(LdapOptions.SectionName))
+    .ValidateDataAnnotations()
+    .Validate(
+        options => !(options.UseSsl && options.UseStartTls),
+        "Set either Ldap:UseSsl or Ldap:UseStartTls, not both.")
+    .Validate(
+        options => options.UseSsl || options.UseStartTls || options.AllowPlaintextConnection,
+        "Refusing to send directory passwords in the clear. Enable Ldap:UseSsl or Ldap:UseStartTls, " +
+        "or set Ldap:AllowPlaintextConnection for a local development directory.")
+    .ValidateOnStart();
+
+// Cookie flags, HSTS and the redirect all hinge on this, so it is read once up front.
+var requireHttps = builder.Configuration.GetValue(
+    "App:RequireHttps",
+    !builder.Environment.IsDevelopment());
+
+var connectionString = builder.Configuration.GetConnectionString("Default")
+    ?? throw new InvalidOperationException("ConnectionStrings:Default is not configured.");
+
+// Pinned rather than auto-detected: auto-detection opens a connection during startup, which
+// makes the application fail to boot whenever the database is merely slow to come up.
+var serverVersion = ServerVersion.Parse(
+    builder.Configuration.GetValue<string>("Database:ServerVersion") ?? "11.4.0-mariadb");
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseMySql(connectionString, serverVersion, mySql => mySql.EnableRetryOnFailure()));
+
+builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
+
+builder.Services.AddScoped<SshPublicKeyParser>();
+builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
+builder.Services.AddScoped<AntiforgeryValidationFilter>();
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-XSRF-TOKEN";
+
+    // The __Host- prefix pins the cookie to this exact origin, but browsers reject a __Host-
+    // cookie that is not also marked Secure, so it can only be used where TLS is in play.
+    options.Cookie.Name = requireHttps ? "__Host-cpks-antiforgery" : "cpks-antiforgery";
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = requireHttps
+        ? CookieSecurePolicy.Always
+        : CookieSecurePolicy.SameAsRequest;
+});
+
+var sessionLifetime = TimeSpan.FromMinutes(
+    builder.Configuration.GetValue("App:SessionLifetimeMinutes", 480));
+
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "cpks.session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = requireHttps
+            ? CookieSecurePolicy.Always
+            : CookieSecurePolicy.SameAsRequest;
+        options.ExpireTimeSpan = sessionLifetime;
+        options.SlidingExpiration = true;
+
+        // This is an API behind a single page app: answer with status codes rather than
+        // redirecting to a login page that does not exist on the server.
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    });
+
+builder.Services.AddAuthorization();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(RateLimitPolicies.Login, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("App:LoginAttemptsPerMinute", 10),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+});
+
+if (builder.Configuration.GetValue("App:TrustProxyHeaders", false))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+        // Only safe because the application is expected to be reachable solely through the
+        // reverse proxy; a directly reachable instance would let clients forge these headers.
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
+
+var app = builder.Build();
+
+if (app.Configuration.GetValue("App:TrustProxyHeaders", false))
+{
+    app.UseForwardedHeaders();
+}
+
+if (requireHttps)
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
+{
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    context.Response.ContentType = "application/json";
+    await context.Response.WriteAsJsonAsync(
+        new CentralPublicKeyServer.Api.Contracts.ErrorResponse("Something went wrong. Try again."));
+}));
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+
+// Ahead of authorization so that a 401 still hands back a usable token, which is what lets the
+// sign-in form post without a prior authenticated request.
+app.UseAntiforgeryCookie();
+app.UseAuthorization();
+
+app.MapPublicKeyEndpoints();
+app.MapAuthEndpoints();
+app.MapKeyEndpoints();
+app.MapHealthChecks("/healthz").AllowAnonymous();
+
+// Any path the API does not claim belongs to the React router.
+app.MapFallbackToFile("index.html");
+
+if (app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<AppOptions>>()
+    .Value.ApplyMigrationsAtStartup)
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+}
+
+app.Run();
+
+/// <summary>Exposed so the test host can start the application.</summary>
+public partial class Program;

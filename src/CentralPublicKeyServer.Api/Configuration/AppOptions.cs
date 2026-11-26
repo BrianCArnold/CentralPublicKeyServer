@@ -1,0 +1,60 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace CentralPublicKeyServer.Api.Configuration;
+
+/// <summary>Application level knobs that are not specific to the directory or the database.</summary>
+public sealed class AppOptions
+{
+    public const string SectionName = "App";
+
+    /// <summary>Public base URL of the site, used to show users the URL their keys are served from.</summary>
+    public string PublicBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>How long a login session stays valid.</summary>
+    [Range(1, 24 * 60)]
+    public int SessionLifetimeMinutes { get; set; } = 480;
+
+    /// <summary>Maximum number of keys a single user may register.</summary>
+    [Range(1, 1000)]
+    public int MaxKeysPerUser { get; set; } = 25;
+
+    /// <summary>
+    /// Whether the site is served over HTTPS. When true the application redirects plain HTTP,
+    /// sends HSTS, and marks its cookies Secure with the __Host- prefix. Turn it off only when
+    /// something in front of this process terminates TLS and talks to it over plain HTTP
+    /// without forwarding X-Forwarded-Proto, or for local development.
+    /// </summary>
+    public bool RequireHttps { get; set; } = true;
+
+    /// <summary>Sign-in attempts allowed per client address per minute.</summary>
+    [Range(1, 1000)]
+    public int LoginAttemptsPerMinute { get; set; } = 10;
+
+    /// <summary>
+    /// Honour X-Forwarded-For and X-Forwarded-Proto. Enable only when the application sits
+    /// behind a reverse proxy and cannot be reached directly.
+    /// </summary>
+    public bool TrustProxyHeaders { get; set; }
+
+    /// <summary>Apply pending EF Core migrations at startup. Convenient for containers, off by default.</summary>
+    public bool ApplyMigrationsAtStartup { get; set; }
+
+    /// <summary>
+    /// Key algorithms accepted on upload. Anything outside this list is rejected, which is how
+    /// weak or unwanted algorithms (ssh-dss, short RSA) are kept out of the published files.
+    /// </summary>
+    public string[] AllowedKeyTypes { get; set; } =
+    [
+        "ssh-ed25519",
+        "sk-ssh-ed25519@openssh.com",
+        "ecdsa-sha2-nistp256",
+        "ecdsa-sha2-nistp384",
+        "ecdsa-sha2-nistp521",
+        "sk-ecdsa-sha2-nistp256@openssh.com",
+        "ssh-rsa",
+    ];
+
+    /// <summary>Smallest accepted RSA modulus, in bits.</summary>
+    [Range(1024, 16384)]
+    public int MinimumRsaKeySizeBits { get; set; } = 2048;
+}

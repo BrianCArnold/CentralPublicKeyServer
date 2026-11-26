@@ -1,0 +1,17 @@
+# .NET
+bin/
+obj/
+*.user
+
+# Node
+node_modules/
+
+# Build output of the front end, generated into the API project
+src/CentralPublicKeyServer.Api/wwwroot/
+
+# Local configuration that may hold credentials
+appsettings.Local.json
+.env
+
+# macOS
+.DS_Store

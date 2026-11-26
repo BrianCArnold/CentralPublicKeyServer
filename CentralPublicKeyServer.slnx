@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CentralPublicKeyServer.Api/CentralPublicKeyServer.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CentralPublicKeyServer.Tests/CentralPublicKeyServer.Tests.csproj" />
+  </Folder>
+</Solution>

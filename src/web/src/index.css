@@ -8,3 +8,25 @@
 .fingerprint {
   font-size: 0.8125rem;
 }
+
+/* Wrapper around the public key box, so a dragged .pub file has somewhere to land. */
+.drop-zone {
+  position: relative;
+  border-radius: var(--bs-border-radius);
+}
+
+.drop-zone-active::after {
+  content: attr(data-drop-hint);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--bs-primary);
+  border-radius: inherit;
+  background-color: rgba(var(--bs-primary-rgb), 0.08);
+  color: var(--bs-primary);
+  font-size: 0.875rem;
+  /* The overlay must not take the drop, or leaving it would read as leaving the zone. */
+  pointer-events: none;
+}

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.GitHub;
 using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.AspNetCore.Hosting;
@@ -36,6 +37,18 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
     /// <summary>Accounts the stand-in directory will accept, keyed by login name.</summary>
     public FakeDirectory Directory { get; } = new();
 
+    /// <summary>Stands in for github.com; tests say which accounts publish which key lines.</summary>
+    public FakeGitHubKeys GitHub { get; } = new();
+
+    /// <summary>
+    /// Raised well above the shipped default so that a test doing several imports is not
+    /// throttled. One test lowers it deliberately.
+    /// </summary>
+    public int ImportsPerMinute { get; set; } = 1000;
+
+    /// <summary>The shipped default, lowered by tests that need to reach the limit.</summary>
+    public int MaxKeysPerUser { get; set; } = 25;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(Environments.Production);
@@ -57,6 +70,8 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
             // are the same ones a deployment against a real domain would accept.
             ["Ldap:NetBiosDomain"] = TestDomain.NetBiosName,
             ["Ldap:DomainName"] = TestDomain.DnsName,
+            ["App:ImportsPerMinute"] = ImportsPerMinute.ToString(),
+            ["App:MaxKeysPerUser"] = MaxKeysPerUser.ToString(),
         };
 
         for (var i = 0; i < Administrators.Count; i++)
@@ -83,6 +98,9 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
 
             services.RemoveAll<IDirectoryLookup>();
             services.AddSingleton<IDirectoryLookup>(Directory);
+
+            services.RemoveAll<IGitHubKeySource>();
+            services.AddSingleton<IGitHubKeySource>(GitHub);
         });
     }
 
@@ -186,6 +204,43 @@ internal sealed class FakeDirectory : ILdapAuthenticator, IDirectoryLookup
         return Task.FromResult(_accounts.ContainsKey(accountName)
             ? DirectoryAccountResult.Found(accountName)
             : DirectoryAccountResult.NotFound);
+    }
+}
+
+/// <summary>
+/// Stands in for github.com. Tests say which accounts publish what; no request leaves the test.
+///
+/// It still runs the real username validation, so a test using a name GitHub could not have
+/// issued gets the same refusal the live source would give rather than a convenient fake answer.
+/// </summary>
+internal sealed class FakeGitHubKeys : IGitHubKeySource
+{
+    private readonly Dictionary<string, string[]> _accounts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Set to make every fetch report this instead of answering from the accounts.</summary>
+    public GitHubKeyFetchStatus? StatusOverride { get; set; }
+
+    public FakeGitHubKeys Add(string username, params string[] keyLines)
+    {
+        _accounts[username] = keyLines;
+        return this;
+    }
+
+    public Task<GitHubKeyFetch> FetchAsync(string username, CancellationToken cancellationToken)
+    {
+        if (!GitHubUsername.IsValid(username))
+        {
+            return Task.FromResult(GitHubKeyFetch.Failure(GitHubKeyFetchStatus.InvalidUsername));
+        }
+
+        if (StatusOverride is { } status)
+        {
+            return Task.FromResult(GitHubKeyFetch.Failure(status));
+        }
+
+        return Task.FromResult(_accounts.TryGetValue(username, out var lines)
+            ? GitHubKeyFetch.Success(lines)
+            : GitHubKeyFetch.Failure(GitHubKeyFetchStatus.NotFound));
     }
 }
 

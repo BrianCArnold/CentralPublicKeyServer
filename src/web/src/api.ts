@@ -1,4 +1,11 @@
-import { ApiError, type AdminUser, type AdminUserDetail, type CurrentUser, type SshKey } from './types';
+import {
+  ApiError,
+  type AdminUser,
+  type AdminUserDetail,
+  type CurrentUser,
+  type ImportResult,
+  type SshKey,
+} from './types';
 
 function readCookie(name: string): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -52,6 +59,12 @@ export const api = {
     request<SshKey>('/api/keys', {
       method: 'POST',
       body: JSON.stringify({ name, publicKey }),
+    }),
+
+  importGitHubKeys: (username: string) =>
+    request<ImportResult>('/api/keys/import/github', {
+      method: 'POST',
+      body: JSON.stringify({ username }),
     }),
 
   setKeyEnabled: (id: number, isEnabled: boolean) =>

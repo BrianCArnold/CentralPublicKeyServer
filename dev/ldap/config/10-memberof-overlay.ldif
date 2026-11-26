@@ -1,0 +1,17 @@
+# The memberof overlay maintains a memberOf attribute on every member of a groupOfNames,
+# which is what Active Directory provides natively and what LdapAuthenticator's
+# (memberOf=<group dn>) filter needs. Without it Ldap:AdminGroupDn and Ldap:RequiredGroupDn
+# match nothing on OpenLDAP, however correct the DN is.
+#
+# The overlay only maintains memberOf for membership changes it actually sees, so it has to
+# be in place before seed.ldif is loaded. That ordering is the reason this goes in through
+# the config hook rather than alongside the seed data: recreating the openldap volume
+# replays the overlay first and the seed second.
+#
+# {2}mdb is the data database holding dc=example,dc=org. The overlay's defaults already
+# match this directory: groupOfNames / member / memberOf.
+dn: olcOverlay={0}memberof,olcDatabase={2}mdb,cn=config
+objectClass: olcOverlayConfig
+objectClass: olcMemberOf
+olcOverlay: {0}memberof
+olcMemberOfRefInt: TRUE

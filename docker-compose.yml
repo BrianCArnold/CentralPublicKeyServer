@@ -32,10 +32,16 @@ services:
       # Seeded from an explicit LDIF so the dev accounts are the same every time.
       LDAP_CUSTOM_LDIF_DIR: /ldifs
       LDAP_SKIP_DEFAULT_TREE: "yes"
+      # cn=config additions, applied with slapadd before the seed data is loaded. This is
+      # how the memberof overlay gets switched on; see dev/ldap/config. Both this and the
+      # seed above only run when the openldap volume is created, so changes to either need
+      # `docker compose down -v` (the dev directory holds nothing worth keeping).
+      LDAP_CUSTOM_SCHEMA_DIR: /ldif-config
     ports:
       - "${LDAP_HOST_PORT:-1389}:1389"
     volumes:
       - ./dev/ldap:/ldifs:ro
+      - ./dev/ldap/config:/ldif-config:ro
       - openldap-data:/bitnami/openldap
 
   app:
@@ -56,10 +62,15 @@ services:
       # to the app over plain HTTP on the compose network.
       App__RequireHttps: "${REQUIRE_HTTPS:-false}"
       App__PublicBaseUrl: "${PUBLIC_BASE_URL:-http://localhost:8080}"
-      # Administrators are named here or by Ldap__AdminGroupDn, never granted through the app.
-      # Set ADMIN_USER to one login name; add App__Administrators__1 and so on for more.
-      App__Administrators__0: "${ADMIN_USER:-}"
-      Ldap__AdminGroupDn: "${LDAP_ADMIN_GROUP_DN:-}"
+      # Administrative access comes from directory group membership, never granted through
+      # the app. Must be the group's full DN: LdapAuthenticator searches (memberOf=<this>),
+      # so a bare group name matches nothing.
+      #
+      # App:Administrators can name people instead, but do not set App__Administrators__0
+      # from an optional variable here: an environment variable outranks appsettings*.json
+      # and arrays merge by index, so an unset variable overwrites the first configured
+      # administrator with an empty string and silently empties the list.
+      Ldap__AdminGroupDn: "${LDAP_ADMIN_GROUP_DN:-cn=key-admins,ou=groups,dc=example,dc=org}"
       # Terminating TLS at a proxy in front of this container is the expected deployment.
       Ldap__Host: "${LDAP_HOST:-openldap}"
       Ldap__Port: "${LDAP_PORT:-1389}"
@@ -73,7 +84,9 @@ services:
       Ldap__DisplayNameAttribute: "${LDAP_DISPLAY_NAME_ATTRIBUTE:-cn}"
       Ldap__UseNestedGroupMatching: "${LDAP_NESTED_GROUPS:-false}"
     ports:
-      - "8080:8080"
+      # Override APP_PORT to run a second stack alongside this one, as `docker compose -p`
+      # does, without the two fighting over the host port.
+      - "${APP_PORT:-8080}:8080"
 
 volumes:
   mariadb-data:

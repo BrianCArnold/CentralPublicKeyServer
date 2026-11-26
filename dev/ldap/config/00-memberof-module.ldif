@@ -1,0 +1,15 @@
+# Applied by slapadd into cn=config before the directory data is seeded, via
+# LDAP_CUSTOM_SCHEMA_DIR in docker-compose.yml. The image offers no LDAP_ENABLE_MEMBEROF
+# switch, so the overlay is configured here the same way the image configures its own
+# overlays (syncprov, accesslog): load the module, then add the overlay to the data database.
+#
+# Loading the module is a separate file from the overlay on purpose. slapadd runs once per
+# file, so by the time the overlay file is read the module is already in the persisted
+# config and the olcMemberOf configuration objectClass it defines is known.
+#
+# cn=module{0} already exists in the image's config and holds pw-sha2.so, so this is {1}.
+dn: cn=module{1},cn=config
+objectClass: olcModuleList
+cn: module{1}
+olcModulePath: /opt/bitnami/openldap/lib/openldap
+olcModuleLoad: memberof.so

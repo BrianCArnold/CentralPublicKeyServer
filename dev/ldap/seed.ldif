@@ -33,17 +33,22 @@ displayName: Bob Brown
 mail: bob@example.org
 userPassword: bobpass
 
-# Set Ldap:RequiredGroupDn to this DN to try the group restriction. OpenLDAP needs the memberof
-# overlay for that check to work; Active Directory provides memberOf out of the box.
+# Set Ldap:RequiredGroupDn to this DN (the full DN, not the bare cn) to try the group
+# restriction. It works here because dev/ldap/config enables the memberof overlay; Active
+# Directory provides memberOf out of the box.
 dn: cn=ssh-users,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: ssh-users
 member: cn=alice,ou=users,dc=example,dc=org
 
-# Set Ldap:AdminGroupDn to this DN to grant administrative access from the directory instead of
-# naming people in App:Administrators. The same memberof caveat applies: OpenLDAP needs the
-# overlay, Active Directory does not. In Development alice is already an administrator through
-# App:Administrators in appsettings.Development.json.
+# Administrative access in Development comes from this group: Ldap:AdminGroupDn is set to its
+# DN in appsettings.Development.json and in docker-compose.yml, and App:Administrators is empty,
+# so alice is an administrator purely by being a member here. Remove her from this group and
+# she is an ordinary user on her next sign-in.
+#
+# The DN has to be the full one below, not the bare cn: LdapAuthenticator searches
+# (memberOf=<this dn>). memberOf is maintained by the memberof overlay, which dev/ldap/config
+# switches on before this file is loaded; Active Directory provides it without an overlay.
 dn: cn=key-admins,ou=groups,dc=example,dc=org
 objectClass: groupOfNames
 cn: key-admins

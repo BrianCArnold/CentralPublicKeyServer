@@ -188,6 +188,21 @@ application stores can grant the role, so there is no row an attacker who reache
 could edit to promote an account, and no endpoint that hands it out. Taking someone's access
 away means changing the configuration or the group and waiting for their session to end.
 
+`AdminGroupDn` must be the group's full DN, because the check is a `(memberOf=<that DN>)`
+search. Active Directory maintains `memberOf` itself; OpenLDAP needs the memberof overlay,
+which the development directory turns on in `dev/ldap/config`.
+
+Take care setting `App__Administrators__0` from an environment variable. Environment variables
+outrank `appsettings*.json` and configuration arrays merge by index, so wiring index 0 to a
+variable that turns out to be unset replaces the first configured administrator with an empty
+string and empties the list, with nothing in the log to say so. Name administrators in a
+settings file, or set the variable unconditionally.
+
+In development alice is an administrator purely through `cn=key-admins`; `App:Administrators`
+is empty. Add someone to that group in `dev/ldap/seed.ldif` and recreate the directory
+(`docker compose down -v`) to give them the role, since the seed and the overlay are only
+applied when the openldap volume is created.
+
 The whole `/api/admin` group sits behind one authorization policy applied to the route group
 rather than a check inside each handler, so an endpoint added later cannot be left unguarded by
 omission. Ordinary users' own endpoints are unchanged: they filter on the signed-in user's id, so

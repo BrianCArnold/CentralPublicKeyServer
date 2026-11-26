@@ -143,6 +143,15 @@ public static class KeyEndpoints
         ILogger<Program> logger,
         CancellationToken cancellationToken)
     {
+        // Checked before the name is even looked at, so that a server with this turned off makes
+        // no outbound request of any kind on a user's say-so.
+        if (!appOptions.Value.AllowGitHubImport)
+        {
+            return Results.Json(
+                new ErrorResponse("Importing keys from GitHub is turned off on this server."),
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
         var userId = httpContext.User.GetUserId();
         var gitHubUsername = (request.Username ?? string.Empty).Trim();
 

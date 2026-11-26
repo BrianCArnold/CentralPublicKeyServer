@@ -73,6 +73,10 @@ services:
       # Put a TLS-terminating reverse proxy in front of this container; it talks
       # to the app over plain HTTP on the compose network.
       App__RequireHttps: "${REQUIRE_HTTPS:-false}"
+      # Set to false on a deployment that should make no outbound requests, or where keys are
+      # expected to come from the person's own machine rather than an account on a service
+      # outside the organisation.
+      App__AllowGitHubImport: "${ALLOW_GITHUB_IMPORT:-true}"
       App__PublicBaseUrl: "${PUBLIC_BASE_URL:-http://localhost:8080}"
       # Administrative access comes from directory group membership, never granted through
       # the app. Must be the group's full DN: LdapAuthenticator searches (memberOf=<this>),

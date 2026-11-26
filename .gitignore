@@ -2,7 +2,7 @@
 bin/
 obj/
 *.user
-
+.claude
 # Node
 node_modules/
 

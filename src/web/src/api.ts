@@ -1,4 +1,4 @@
-import { ApiError, type CurrentUser, type SshKey } from './types';
+import { ApiError, type AdminUser, type AdminUserDetail, type CurrentUser, type SshKey } from './types';
 
 function readCookie(name: string): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -61,4 +61,33 @@ export const api = {
     }),
 
   deleteKey: (id: number) => request<void>(`/api/keys/${id}`, { method: 'DELETE' }),
+
+  // Administration. Every call below is refused by the server unless the session carries the
+  // administrator role, so hiding the UI is a convenience and not the control.
+  admin: {
+    listUsers: (query: string) =>
+      request<AdminUser[]>(`/api/admin/users${query ? `?query=${encodeURIComponent(query)}` : ''}`),
+
+    getUser: (username: string) => request<AdminUserDetail>(`/api/admin/users/${encodeURIComponent(username)}`),
+
+    setUserDisabled: (username: string, isDisabled: boolean) =>
+      request<AdminUser>(`/api/admin/users/${encodeURIComponent(username)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDisabled }),
+      }),
+
+    deleteUserKey: (username: string, id: number) =>
+      request<void>(`/api/admin/users/${encodeURIComponent(username)}/keys/${id}`, { method: 'DELETE' }),
+
+    addAlias: (username: string, alias: string) =>
+      request<AdminUser>(`/api/admin/users/${encodeURIComponent(username)}/aliases`, {
+        method: 'POST',
+        body: JSON.stringify({ alias }),
+      }),
+
+    removeAlias: (username: string, alias: string) =>
+      request<void>(`/api/admin/users/${encodeURIComponent(username)}/aliases/${encodeURIComponent(alias)}`, {
+        method: 'DELETE',
+      }),
+  },
 };

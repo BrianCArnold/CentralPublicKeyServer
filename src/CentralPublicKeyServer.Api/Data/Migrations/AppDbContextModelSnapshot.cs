@@ -33,6 +33,13 @@ namespace CentralPublicKeyServer.Api.Data.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DisabledAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DisabledBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
                     b.Property<string>("DisplayName")
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
@@ -44,6 +51,9 @@ namespace CentralPublicKeyServer.Api.Data.Migrations
                     b.Property<string>("Email")
                         .HasMaxLength(320)
                         .HasColumnType("varchar(320)");
+
+                    b.Property<bool>("IsDisabled")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<DateTime>("LastLoginAtUtc")
                         .HasColumnType("datetime(6)");
@@ -110,6 +120,39 @@ namespace CentralPublicKeyServer.Api.Data.Migrations
                     b.ToTable("ssh_public_keys", (string)null);
                 });
 
+            modelBuilder.Entity("CentralPublicKeyServer.Api.Data.UserAlias", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Alias")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Alias")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("user_aliases", (string)null);
+                });
+
             modelBuilder.Entity("CentralPublicKeyServer.Api.Data.SshPublicKey", b =>
                 {
                     b.HasOne("CentralPublicKeyServer.Api.Data.AppUser", "User")
@@ -121,8 +164,21 @@ namespace CentralPublicKeyServer.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("CentralPublicKeyServer.Api.Data.UserAlias", b =>
+                {
+                    b.HasOne("CentralPublicKeyServer.Api.Data.AppUser", "User")
+                        .WithMany("Aliases")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("CentralPublicKeyServer.Api.Data.AppUser", b =>
                 {
+                    b.Navigation("Aliases");
+
                     b.Navigation("Keys");
                 });
 #pragma warning restore 612, 618

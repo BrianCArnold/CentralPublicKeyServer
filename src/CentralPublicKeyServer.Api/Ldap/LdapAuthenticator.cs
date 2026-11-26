@@ -78,7 +78,8 @@ public sealed class LdapAuthenticator(
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.InvalidCredentials);
             }
 
-            if (!await IsInRequiredGroupAsync(connection, entry.Dn, token))
+            if (!string.IsNullOrWhiteSpace(_options.RequiredGroupDn)
+                && !await IsMemberOfAsync(connection, entry.Dn, _options.RequiredGroupDn, token))
             {
                 logger.LogInformation(
                     "User {Username} authenticated but is not a member of {RequiredGroup}.",
@@ -87,7 +88,14 @@ public sealed class LdapAuthenticator(
                 return LdapAuthenticationResult.Failure(LdapAuthenticationStatus.NotAuthorised);
             }
 
-            return LdapAuthenticationResult.Success(BuildDirectoryUser(entry, username));
+            // Administrative access is decided here, once, from the directory, rather than being
+            // stored locally: there is then no row anywhere in this application that can be
+            // edited to make someone an administrator.
+            var isDirectoryAdministrator = !string.IsNullOrWhiteSpace(_options.AdminGroupDn)
+                && await IsMemberOfAsync(connection, entry.Dn, _options.AdminGroupDn, token);
+
+            return LdapAuthenticationResult.Success(
+                BuildDirectoryUser(entry, username, isDirectoryAdministrator));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -176,18 +184,15 @@ public sealed class LdapAuthenticator(
         return await FirstEntryOrDefaultAsync(results, cancellationToken);
     }
 
-    private async Task<bool> IsInRequiredGroupAsync(
+    /// <summary>Tests one group membership for an already-located entry.</summary>
+    private async Task<bool> IsMemberOfAsync(
         LdapConnection connection,
         string userDn,
+        string groupDn,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(_options.RequiredGroupDn))
-        {
-            return true;
-        }
-
         var matchingRule = _options.UseNestedGroupMatching ? InChainMatchingRule : string.Empty;
-        var filter = $"(memberOf{matchingRule}={LdapFilterEncoder.Escape(_options.RequiredGroupDn)})";
+        var filter = $"(memberOf{matchingRule}={LdapFilterEncoder.Escape(groupDn)})";
 
         // Scoped to the user's own entry, so a match means that entry satisfies the filter.
         var results = await connection.SearchAsync(
@@ -202,7 +207,7 @@ public sealed class LdapAuthenticator(
         return await FirstEntryOrDefaultAsync(results, cancellationToken) is not null;
     }
 
-    private DirectoryUser BuildDirectoryUser(LdapEntry entry, string loginName)
+    private DirectoryUser BuildDirectoryUser(LdapEntry entry, string loginName, bool isDirectoryAdministrator)
     {
         // Prefer the directory's own spelling of the name so the public URL is stable no matter
         // how the user capitalised their login, but fall back to what they typed if the
@@ -214,7 +219,8 @@ public sealed class LdapAuthenticator(
             Username: UsernamePolicy.Normalise(username),
             DisplayName: NullIfEmpty(entry.GetStringValueOrDefault(_options.DisplayNameAttribute, string.Empty)),
             Email: NullIfEmpty(entry.GetStringValueOrDefault(_options.EmailAttribute, string.Empty)),
-            DistinguishedName: entry.Dn);
+            DistinguishedName: entry.Dn,
+            IsDirectoryAdministrator: isDirectoryAdministrator);
     }
 
     private static LdapSearchConstraints BuildSearchConstraints() => new()

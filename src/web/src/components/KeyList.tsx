@@ -35,7 +35,7 @@ export default function KeyList({ keys, busyKeyId, onToggleEnabled, onDelete }: 
               <div className="me-auto">
                 <div className="d-flex align-items-center gap-2 mb-1">
                   <span className="fw-semibold">{key.name}</span>
-                  <span className="badge text-bg-light border">{key.keyType}</span>
+                  <span className="badge border text-body-secondary">{key.keyType}</span>
                   {!key.isEnabled && <span className="badge text-bg-warning">Disabled</span>}
                 </div>
                 <div className="font-monospace text-body-secondary fingerprint">{key.fingerprint}</div>

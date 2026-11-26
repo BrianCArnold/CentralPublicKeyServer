@@ -17,7 +17,8 @@ public static class KeyEndpoints
     {
         var group = routes.MapGroup("/api/keys")
             .RequireAuthorization()
-            .AddEndpointFilter<AntiforgeryValidationFilter>();
+            .AddEndpointFilter<AntiforgeryValidationFilter>()
+            .AddEndpointFilter<ActiveUserFilter>();
 
         group.MapGet("/", ListKeysAsync);
         group.MapPost("/", AddKeyAsync);
@@ -194,7 +195,8 @@ public static class KeyEndpoints
             .AsNoTracking()
             .AnyAsync(k => k.UserId == userId && k.Fingerprint == fingerprint, cancellationToken);
 
-    private static KeyResponse ToResponse(SshPublicKey key) =>
+    /// <summary>Shared with the administrative endpoints so a key looks the same wherever it is listed.</summary>
+    internal static KeyResponse ToResponse(SshPublicKey key) =>
         new(
             key.Id,
             key.Name,

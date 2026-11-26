@@ -1,8 +1,16 @@
+/** An extra name the same keys are served under. Users see their own; only admins change them. */
+export interface UserAlias {
+  alias: string;
+  publicKeysUrl: string;
+}
+
 export interface CurrentUser {
   username: string;
   displayName: string | null;
   email: string | null;
   publicKeysUrl: string;
+  isAdministrator: boolean;
+  aliases: UserAlias[];
 }
 
 export interface SshKey {
@@ -14,6 +22,26 @@ export interface SshKey {
   isEnabled: boolean;
   createdAtUtc: string;
   publicKey: string;
+}
+
+/** One account as the administration view lists it. */
+export interface AdminUser {
+  username: string;
+  displayName: string | null;
+  email: string | null;
+  isDisabled: boolean;
+  disabledAtUtc: string | null;
+  disabledBy: string | null;
+  keyCount: number;
+  enabledKeyCount: number;
+  aliases: UserAlias[];
+  createdAtUtc: string;
+  lastLoginAtUtc: string;
+}
+
+export interface AdminUserDetail {
+  user: AdminUser;
+  keys: SshKey[];
 }
 
 /** Thrown for any non-2xx response, carrying the message the API chose to show the user. */

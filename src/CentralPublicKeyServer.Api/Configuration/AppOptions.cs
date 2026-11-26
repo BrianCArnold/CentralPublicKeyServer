@@ -54,6 +54,17 @@ public sealed class AppOptions
         "ssh-rsa",
     ];
 
+    /// <summary>
+    /// Login names granted administrative access. Administrators may look at and delete anyone's
+    /// keys, disable accounts, and manage aliases.
+    ///
+    /// This list is the way the first administrator exists: there is deliberately no endpoint
+    /// that grants administrative access, so the only way to become one is to be named here or
+    /// to be a member of <c>Ldap:AdminGroupDn</c>. Set it from configuration you control, not
+    /// from anything the application can write.
+    /// </summary>
+    public string[] Administrators { get; set; } = [];
+
     /// <summary>Smallest accepted RSA modulus, in bits.</summary>
     [Range(1024, 16384)]
     public int MinimumRsaKeySizeBits { get; set; } = 2048;

@@ -68,6 +68,13 @@ public sealed class LdapOptions
     public string? RequiredGroupDn { get; set; }
 
     /// <summary>
+    /// Optional DN of a group whose members are administrators of this application. Leave empty
+    /// to rely solely on <c>App:Administrators</c>. Membership is read at sign-in, so removing
+    /// someone from the group takes effect the next time their session is established.
+    /// </summary>
+    public string? AdminGroupDn { get; set; }
+
+    /// <summary>
     /// Match nested group membership using Active Directory's LDAP_MATCHING_RULE_IN_CHAIN.
     /// Turn this off for OpenLDAP and other directories that do not implement that rule.
     /// </summary>

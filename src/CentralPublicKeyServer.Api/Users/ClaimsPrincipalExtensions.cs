@@ -17,4 +17,17 @@ public static class ClaimsPrincipalExtensions
             ? userId
             : throw new InvalidOperationException("The authenticated principal has no usable user id.");
     }
+
+    /// <summary>The signed-in user's login name, as recorded in the cookie at sign-in.</summary>
+    public static string GetUsername(this ClaimsPrincipal principal) =>
+        principal.FindFirstValue(ClaimTypes.Name)
+        ?? throw new InvalidOperationException("The authenticated principal has no usable username.");
+
+    /// <summary>
+    /// Whether this session was established as an administrator. The claim is written at sign-in
+    /// from configuration and directory group membership, so it cannot be set by anything a user
+    /// is able to change.
+    /// </summary>
+    public static bool IsAdministrator(this ClaimsPrincipal principal) =>
+        principal.IsInRole(AdministratorPolicy.RoleName);
 }

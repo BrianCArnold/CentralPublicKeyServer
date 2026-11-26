@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/AddKeyForm.tsx","./src/components/KeyList.tsx","./src/components/LoginPage.tsx","./src/components/PublicUrlCard.tsx"],"version":"5.6.3"}
+{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/AddKeyForm.tsx","./src/components/AdminPanel.tsx","./src/components/AdminUserCard.tsx","./src/components/KeyList.tsx","./src/components/LoginPage.tsx","./src/components/PublicUrlCard.tsx"],"version":"5.6.3"}

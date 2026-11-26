@@ -30,23 +30,56 @@ public static class PublicKeyEndpoints
 
         if (!UsernamePolicy.IsValid(username))
         {
-            return Results.Text(string.Empty, "text/plain", Encoding.UTF8);
+            return Empty();
         }
 
         var normalised = UsernamePolicy.Normalise(username);
+        var owner = await ResolveOwnerAsync(db, normalised, cancellationToken);
+
+        // An unknown name, a disabled account and a user with no keys all return an empty
+        // document rather than a 404. That keeps this endpoint from confirming who does and does
+        // not have an account — a disabled user looks exactly like a name nobody ever registered
+        // — and means a fetch in AuthorizedKeysCommand has only one success case to handle.
+        if (owner is null or { IsDisabled: true })
+        {
+            return Empty();
+        }
 
         var lines = await db.SshPublicKeys
             .AsNoTracking()
-            .Where(k => k.IsEnabled && k.User!.Username == normalised)
+            .Where(k => k.IsEnabled && k.UserId == owner.UserId)
             .OrderBy(k => k.Id)
             .Select(k => k.KeyType + " " + k.KeyData + (k.Comment == null ? "" : " " + k.Comment))
             .ToListAsync(cancellationToken);
 
-        // An unknown user and a user with no keys both return an empty document rather than a
-        // 404. That keeps this endpoint from confirming who does and does not have an account,
-        // and means a fetch in AuthorizedKeysCommand has only one success case to handle.
         var body = lines.Count == 0 ? string.Empty : string.Join('\n', lines) + "\n";
 
         return Results.Text(body, "text/plain", Encoding.UTF8);
     }
+
+    /// <summary>
+    /// Finds whose keys a name asks for. A real username always wins over an alias, so an
+    /// account can never be shadowed by a name pointed at someone else.
+    /// </summary>
+    private static async Task<KeyOwner?> ResolveOwnerAsync(
+        AppDbContext db,
+        string normalised,
+        CancellationToken cancellationToken)
+    {
+        var user = await db.Users
+            .AsNoTracking()
+            .Where(u => u.Username == normalised)
+            .Select(u => new KeyOwner(u.Id, u.IsDisabled))
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return user ?? await db.UserAliases
+            .AsNoTracking()
+            .Where(a => a.Alias == normalised)
+            .Select(a => new KeyOwner(a.UserId, a.User!.IsDisabled))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static IResult Empty() => Results.Text(string.Empty, "text/plain", Encoding.UTF8);
+
+    private sealed record KeyOwner(int UserId, bool IsDisabled);
 }

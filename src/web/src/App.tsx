@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { ApiError, type CurrentUser, type SshKey } from './types';
 import LoginPage from './components/LoginPage';
+import AdminPanel from './components/AdminPanel';
 import AddKeyForm from './components/AddKeyForm';
 import KeyList from './components/KeyList';
 import PublicUrlCard from './components/PublicUrlCard';
@@ -12,6 +13,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyKeyId, setBusyKeyId] = useState<number | null>(null);
+  const [view, setView] = useState<'keys' | 'admin'>('keys');
 
   const loadKeys = useCallback(async () => {
     try {
@@ -58,6 +60,7 @@ export default function App() {
     } finally {
       setUser(null);
       setKeys([]);
+      setView('keys');
     }
   }
 
@@ -113,6 +116,24 @@ export default function App() {
         <div className="container">
           <span className="navbar-brand mb-0 h1">SSH Key Directory</span>
           <div className="d-flex align-items-center gap-3">
+            {user.isAdministrator && (
+              <div className="btn-group btn-group-sm" role="group" aria-label="Section">
+                <button
+                  type="button"
+                  className={`btn ${view === 'keys' ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                  onClick={() => setView('keys')}
+                >
+                  My keys
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${view === 'admin' ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                  onClick={() => setView('admin')}
+                >
+                  Administration
+                </button>
+              </div>
+            )}
             <span className="text-body-secondary small d-none d-sm-inline">
               {user.displayName ?? user.username}
             </span>
@@ -133,14 +154,24 @@ export default function App() {
               </div>
             )}
 
-            <PublicUrlCard url={user.publicKeysUrl} enabledKeyCount={keys.filter((k) => k.isEnabled).length} />
-            <AddKeyForm onAdded={(key) => setKeys((current) => [key, ...current])} />
-            <KeyList
-              keys={keys}
-              busyKeyId={busyKeyId}
-              onToggleEnabled={handleToggleEnabled}
-              onDelete={handleDelete}
-            />
+            {view === 'admin' && user.isAdministrator ? (
+              <AdminPanel currentUsername={user.username} />
+            ) : (
+              <>
+                <PublicUrlCard
+                  url={user.publicKeysUrl}
+                  enabledKeyCount={keys.filter((k) => k.isEnabled).length}
+                  aliases={user.aliases}
+                />
+                <AddKeyForm onAdded={(key) => setKeys((current) => [key, ...current])} />
+                <KeyList
+                  keys={keys}
+                  busyKeyId={busyKeyId}
+                  onToggleEnabled={handleToggleEnabled}
+                  onDelete={handleDelete}
+                />
+              </>
+            )}
           </div>
         </div>
       </main>

@@ -60,7 +60,25 @@ public static class AuthEndpoints
         }
 
         var directoryUser = result.User!;
-        var user = await UpsertUserAsync(db, directoryUser, cancellationToken);
+        var normalisedUsername = UsernamePolicy.Normalise(directoryUser.Username);
+
+        var user = await db.Users
+            .Include(u => u.Aliases)
+            .FirstOrDefaultAsync(u => u.Username == normalisedUsername, cancellationToken);
+
+        if (user is { IsDisabled: true })
+        {
+            // The credentials were good, so there is nothing to give away by saying plainly what
+            // happened; leaving them at "wrong password" would only send them to a help desk.
+            logger.LogWarning("Disabled user {Username} attempted to sign in.", user.Username);
+            return Results.Json(
+                new ErrorResponse("Your account has been disabled. Contact an administrator."),
+                statusCode: 403);
+        }
+
+        user = await UpsertUserAsync(db, user, directoryUser, normalisedUsername, cancellationToken);
+
+        var isAdministrator = AdministratorPolicy.IsAdministrator(appOptions.Value, directoryUser, user.Username);
 
         var claims = new List<Claim>
         {
@@ -78,6 +96,11 @@ public static class AuthEndpoints
             claims.Add(new Claim(ClaimTypes.Email, user.Email));
         }
 
+        if (isAdministrator)
+        {
+            claims.Add(new Claim(ClaimTypes.Role, AdministratorPolicy.RoleName));
+        }
+
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
 
         await httpContext.SignInAsync(
@@ -89,9 +112,12 @@ public static class AuthEndpoints
         // anti-forgery token issued with this response is bound to the newly signed-in user.
         httpContext.User = new ClaimsPrincipal(identity);
 
-        logger.LogInformation("User {Username} signed in.", user.Username);
+        logger.LogInformation(
+            "User {Username} signed in{Administrator}.",
+            user.Username,
+            isAdministrator ? " as an administrator" : string.Empty);
 
-        return Results.Ok(ToResponse(user, appOptions.Value, httpContext));
+        return Results.Ok(ToResponse(user, appOptions.Value, httpContext, isAdministrator));
     }
 
     private static async Task<IResult> LogoutAsync(HttpContext httpContext)
@@ -108,27 +134,31 @@ public static class AuthEndpoints
         CancellationToken cancellationToken)
     {
         var userId = httpContext.User.GetUserId();
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
-        if (user is null)
+        var user = await db.Users
+            .AsNoTracking()
+            .Include(u => u.Aliases)
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+
+        if (user is null || user.IsDisabled)
         {
-            // The account was removed between sign-in and now; drop the stale cookie.
+            // The account was removed or disabled between sign-in and now; drop the stale cookie
+            // so the session does not go on being presented.
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Unauthorized();
         }
 
-        return Results.Ok(ToResponse(user, appOptions.Value, httpContext));
+        return Results.Ok(ToResponse(user, appOptions.Value, httpContext, httpContext.User.IsAdministrator()));
     }
 
     private static async Task<AppUser> UpsertUserAsync(
         AppDbContext db,
+        AppUser? user,
         DirectoryUser directoryUser,
+        string username,
         CancellationToken cancellationToken)
     {
-        var username = UsernamePolicy.Normalise(directoryUser.Username);
         var now = DateTime.UtcNow;
-
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Username == username, cancellationToken);
 
         if (user is null)
         {
@@ -151,15 +181,19 @@ public static class AuthEndpoints
         return user;
     }
 
-    internal static CurrentUserResponse ToResponse(AppUser user, AppOptions options, HttpContext httpContext) =>
+    internal static CurrentUserResponse ToResponse(
+        AppUser user,
+        AppOptions options,
+        HttpContext httpContext,
+        bool isAdministrator) =>
         new(
             user.Username,
             user.DisplayName,
             user.Email,
-            $"{ResolveBaseUrl(options, httpContext)}/keys/{user.Username}");
-
-    private static string ResolveBaseUrl(AppOptions options, HttpContext httpContext) =>
-        string.IsNullOrWhiteSpace(options.PublicBaseUrl)
-            ? $"{httpContext.Request.Scheme}://{httpContext.Request.Host}"
-            : options.PublicBaseUrl.TrimEnd('/');
+            PublicUrl.ForName(user.Username, options, httpContext),
+            isAdministrator,
+            user.Aliases
+                .OrderBy(a => a.Alias, StringComparer.Ordinal)
+                .Select(a => new AliasResponse(a.Alias, PublicUrl.ForName(a.Alias, options, httpContext)))
+                .ToList());
 }

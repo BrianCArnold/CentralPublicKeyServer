@@ -1,0 +1,103 @@
+2026-11-26 21:05:12.767889291  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:05:12.767907958  Server listening on :: port 2222.
+2026-11-26 21:05:12.774491166  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:05:12.778389375  Connection closed by ::1 port 58640 [preauth]
+2026-11-26 21:05:44.970649667  Received signal 15; terminating.
+2026-11-26 21:05:53.687174755  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:05:53.687194588  Server listening on :: port 2222.
+2026-11-26 21:05:53.693399505  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:05:53.697254755  Connection closed by ::1 port 49426 [preauth]
+2026-11-26 21:06:08.150499720  Postponed publickey for bryan.arnold from 192.168.65.1 port 53309 ssh2 [preauth]
+2026-11-26 21:06:08.151360012  Accepted publickey for bryan.arnold from 192.168.65.1 port 53309 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:06:08.170107303  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:06:39.390299804  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:06:39.391023137  Received disconnect from 192.168.65.1 port 53309:11: disconnected by user
+2026-11-26 21:06:39.391240179  Disconnected from user bryan.arnold 192.168.65.1 port 53309
+2026-11-26 21:07:17.926547127  Received signal 15; terminating.
+2026-11-26 21:07:24.250089630  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:07:24.250109380  Server listening on :: port 2222.
+2026-11-26 21:07:24.256331088  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:07:24.260508963  Connection closed by ::1 port 52352 [preauth]
+2026-11-26 21:07:26.497052298  Postponed publickey for bryan.arnold from 192.168.65.1 port 64375 ssh2 [preauth]
+2026-11-26 21:07:26.498070339  Accepted publickey for bryan.arnold from 192.168.65.1 port 64375 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:07:26.512368714  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:07:59.112666091  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:07:59.113346674  Received disconnect from 192.168.65.1 port 64375:11: disconnected by user
+2026-11-26 21:07:59.113535466  Disconnected from user bryan.arnold 192.168.65.1 port 64375
+2026-11-26 21:08:15.444748167  Received signal 15; terminating.
+2026-11-26 21:08:18.755447627  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:08:18.755467377  Server listening on :: port 2222.
+2026-11-26 21:08:18.761329419  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:08:18.765440169  Connection closed by ::1 port 38884 [preauth]
+2026-11-26 21:08:34.266814426  Postponed publickey for bryan.arnold from 192.168.65.1 port 50704 ssh2 [preauth]
+2026-11-26 21:08:34.268785385  Accepted publickey for bryan.arnold from 192.168.65.1 port 50704 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:08:34.282862593  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:08:35.029876677  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:08:35.030656635  Received disconnect from 192.168.65.1 port 50704:11: disconnected by user
+2026-11-26 21:08:35.030658968  Disconnected from user bryan.arnold 192.168.65.1 port 50704
+2026-11-26 21:08:55.211353505  maximum authentication attempts exceeded for bryan.arnold from 192.168.65.1 port 43618 ssh2 [preauth]
+2026-11-26 21:08:55.211362339  Disconnecting authenticating user bryan.arnold 192.168.65.1 port 43618: Too many authentication failures [preauth]
+2026-11-26 21:09:23.182704129  Postponed publickey for bryan.arnold from 192.168.65.1 port 52662 ssh2 [preauth]
+2026-11-26 21:09:23.184164296  Accepted publickey for bryan.arnold from 192.168.65.1 port 52662 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:09:23.197978754  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:12:58.170799590  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:12:58.171503257  Received disconnect from 192.168.65.1 port 52662:11: disconnected by user
+2026-11-26 21:12:58.171662048  Disconnected from user bryan.arnold 192.168.65.1 port 52662
+2026-11-26 21:15:07.057802094  Received signal 15; terminating.
+2026-11-26 21:15:10.396678221  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:15:10.396698096  Server listening on :: port 2222.
+2026-11-26 21:15:10.402931054  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:15:10.406974471  Connection closed by ::1 port 36350 [preauth]
+2026-11-26 21:15:12.345131055  Postponed publickey for bryan.arnold from 192.168.65.1 port 56436 ssh2 [preauth]
+2026-11-26 21:15:12.345911930  Accepted publickey for bryan.arnold from 192.168.65.1 port 56436 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:15:12.358630805  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:15:29.723856591  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:15:29.724708383  Received disconnect from 192.168.65.1 port 56436:11: disconnected by user
+2026-11-26 21:15:29.724922758  Disconnected from user bryan.arnold 192.168.65.1 port 56436
+2026-11-26 21:15:34.088015510  Postponed publickey for bryan.arnold from 192.168.65.1 port 44419 ssh2 [preauth]
+2026-11-26 21:15:34.089404343  Accepted publickey for bryan.arnold from 192.168.65.1 port 44419 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:15:34.102994760  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:16:42.127605930  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:16:42.129130680  Received disconnect from 192.168.65.1 port 44419:11: disconnected by user
+2026-11-26 21:16:42.129304138  Disconnected from user bryan.arnold 192.168.65.1 port 44419
+2026-11-26 21:16:43.174811083  maximum authentication attempts exceeded for bryan.arnold from 192.168.65.1 port 65231 ssh2 [preauth]
+2026-11-26 21:16:43.174814875  Disconnecting authenticating user bryan.arnold 192.168.65.1 port 65231: Too many authentication failures [preauth]
+2026-11-26 21:16:56.306200881  Postponed publickey for bryan.arnold from 192.168.65.1 port 36872 ssh2 [preauth]
+2026-11-26 21:16:56.307466423  Accepted publickey for bryan.arnold from 192.168.65.1 port 36872 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:16:56.321636881  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:20:08.667437053  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:20:08.668368803  Received disconnect from 192.168.65.1 port 36872:11: disconnected by user
+2026-11-26 21:20:08.668497220  Disconnected from user bryan.arnold 192.168.65.1 port 36872
+2026-11-26 21:20:13.041946083  Received signal 15; terminating.
+2026-11-26 21:21:39.621573304  Server listening on 0.0.0.0 port 2222.
+2026-11-26 21:21:39.621593762  Server listening on :: port 2222.
+2026-11-26 21:21:39.627896471  Connection to localhost (::1) 2222 port [tcp/*] succeeded!
+2026-11-26 21:21:39.631933721  Connection closed by ::1 port 34934 [preauth]
+2026-11-26 21:22:08.836043179  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:22:08.846755804  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:22:08.856441345  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:22:08.867981637  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:22:08.890721929  Postponed publickey for bryan.arnold from 192.168.65.1 port 61280 ssh2 [preauth]
+2026-11-26 21:22:08.891466720  Accepted publickey for bryan.arnold from 192.168.65.1 port 61280 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:22:08.907433387  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:22:13.663016042  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:22:13.663896250  Received disconnect from 192.168.65.1 port 61280:11: disconnected by user
+2026-11-26 21:22:13.664109125  Disconnected from user bryan.arnold 192.168.65.1 port 61280
+2026-11-26 21:23:00.569478758  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:00.581538800  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:00.593344258  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:00.604665091  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:00.615750133  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:00.636466966  maximum authentication attempts exceeded for bryan.arnold from 192.168.65.1 port 53470 ssh2 [preauth]
+2026-11-26 21:23:00.636469841  Disconnecting authenticating user bryan.arnold 192.168.65.1 port 53470: Too many authentication failures [preauth]
+2026-11-26 21:23:04.746665218  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:04.758314843  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:04.770474927  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:04.783299510  Unsafe AuthorizedKeysCommand "/opt/centralauth/bin/getuserkeys.sh": bad ownership or modes for file /opt/centralauth/bin/getuserkeys.sh
+2026-11-26 21:23:04.803488010  Postponed publickey for bryan.arnold from 192.168.65.1 port 43187 ssh2 [preauth]
+2026-11-26 21:23:04.804283677  Accepted publickey for bryan.arnold from 192.168.65.1 port 43187 ssh2: ED25519 SHA256:/r74ZdGybwCnpMjM1crk5Fz4sUHnnpATO8sHLCN/tTE
+2026-11-26 21:23:04.822540135  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:23:59.986795924  Attempt to write login records by non-root user (aborting)
+2026-11-26 21:23:59.987582508  Received disconnect from 192.168.65.1 port 43187:11: disconnected by user
+2026-11-26 21:23:59.987689383  Disconnected from user bryan.arnold 192.168.65.1 port 43187
+2026-11-26 21:24:57.505352006  Received signal 15; terminating.

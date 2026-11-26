@@ -1,0 +1,3 @@
+Banner /opt/centralauth/banner
+AuthorizedKeysCommand /opt/centralauth/bin/getuserkeys.sh
+AuthorizedKeysCommandUser root

@@ -19,6 +19,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    networks:
+      - central
 
   # Development directory only. Point Ldap:* at your real domain controller for anything real.
   openldap:
@@ -43,6 +45,8 @@ services:
       - ./dev/ldap:/ldifs:ro
       - ./dev/ldap/config:/ldif-config:ro
       - openldap-data:/bitnami/openldap
+    networks:
+      - central
 
   app:
     build:
@@ -81,13 +85,19 @@ services:
       Ldap__LookupBindDn: "${LDAP_LOOKUP_BIND_DN:-cn=admin,dc=example,dc=org}"
       Ldap__LookupBindPassword: "${LDAP_LOOKUP_BIND_PASSWORD:-adminpassword}"
       Ldap__UsernameAttribute: "${LDAP_USERNAME_ATTRIBUTE:-uid}"
-      Ldap__DisplayNameAttribute: "${LDAP_DISPLAY_NAME_ATTRIBUTE:-cn}"
+      Ldap__DisplayNameAttribute: "${LDAP_DISPLAY_NAME_ATTRIBUTE:-displayName}"
       Ldap__UseNestedGroupMatching: "${LDAP_NESTED_GROUPS:-false}"
     ports:
       # Override APP_PORT to run a second stack alongside this one, as `docker compose -p`
       # does, without the two fighting over the host port.
       - "${APP_PORT:-8080}:8080"
+    networks:
+      - central
 
 volumes:
   mariadb-data:
   openldap-data:
+
+networks:
+  central:
+    external: true

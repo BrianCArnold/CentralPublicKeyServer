@@ -1,0 +1,19 @@
+services:
+  openssh-server:
+    image: samuelmarks/openssh-server
+
+    container_name: openssh-server
+    hostname: openssh-server #optional
+    #environment:
+    volumes:
+      - ./opt_centralauth:/opt/centralauth
+      # - ./sshd_config.d/:/etc/ssh/sshd_config.d
+    ports:
+      - 2222:2222
+    restart: unless-stopped
+    networks:
+      - central
+
+networks:
+  central:
+    external: true

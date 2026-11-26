@@ -1,6 +1,7 @@
 using System.Text;
 using CentralPublicKeyServer.Api.Configuration;
 using CentralPublicKeyServer.Api.Data;
+using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -30,6 +31,9 @@ public static class PublicKeyEndpoints
         AppDbContext db,
         HttpResponse response,
         IOptions<LdapOptions> ldapOptions,
+        IOptions<AppOptions> appOptions,
+        IDirectoryAccountCache directoryAccounts,
+        ILogger<Program> logger,
         CancellationToken cancellationToken)
     {
         // Revocation has to take effect straight away: a cached copy of this file is a key that
@@ -51,6 +55,23 @@ public static class PublicKeyEndpoints
         // — and means a fetch in AuthorizedKeysCommand has only one success case to handle.
         if (owner is null or { IsDisabled: true })
         {
+            return Empty();
+        }
+
+        // The account's own name is what the directory is asked about, never the alias that may
+        // have been used to get here: an alias is a name this application invented and the
+        // directory has never heard of.
+        if (appOptions.Value.VerifyAccountsInDirectory
+            && await directoryAccounts.GetAsync(owner.Username, cancellationToken)
+                is not DirectoryPresence.Present)
+        {
+            // Empty rather than an error, like every other reason this endpoint declines to
+            // publish: whatever is fetching this is an SSH server mid-login, and the only thing
+            // it can usefully be told is that there are no keys.
+            logger.LogWarning(
+                "Not publishing keys for {Username}: the directory does not confirm the account exists.",
+                owner.Username);
+
             return Empty();
         }
 
@@ -78,17 +99,17 @@ public static class PublicKeyEndpoints
         var user = await db.Users
             .AsNoTracking()
             .Where(u => u.Username == normalised)
-            .Select(u => new KeyOwner(u.Id, u.IsDisabled))
+            .Select(u => new KeyOwner(u.Id, u.Username, u.IsDisabled))
             .FirstOrDefaultAsync(cancellationToken);
 
         return user ?? await db.UserAliases
             .AsNoTracking()
             .Where(a => a.Alias == normalised)
-            .Select(a => new KeyOwner(a.UserId, a.User!.IsDisabled))
+            .Select(a => new KeyOwner(a.UserId, a.User!.Username, a.User!.IsDisabled))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
     private static IResult Empty() => Results.Text(string.Empty, "text/plain", Encoding.UTF8);
 
-    private sealed record KeyOwner(int UserId, bool IsDisabled);
+    private sealed record KeyOwner(int UserId, string Username, bool IsDisabled);
 }

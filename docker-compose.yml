@@ -77,6 +77,15 @@ services:
       # expected to come from the person's own machine rather than an account on a service
       # outside the organisation.
       App__AllowGitHubImport: "${ALLOW_GITHUB_IMPORT:-true}"
+      # A name's keys are published only while the directory still holds an account under it, so
+      # deleting a leaver in the directory stops their keys here without anyone remembering to.
+      # Needs Ldap__LookupBindDn; the application refuses to start if this is on without one.
+      App__VerifyAccountsInDirectory: "${VERIFY_ACCOUNTS_IN_DIRECTORY:-true}"
+      # How long a confirmed answer is served before being renewed in the background, how long
+      # it stays usable at all, and how long to wait before retrying after a failed lookup.
+      App__DirectoryCheckRefreshMinutes: "${DIRECTORY_CHECK_REFRESH_MINUTES:-30}"
+      App__DirectoryCheckExpiryMinutes: "${DIRECTORY_CHECK_EXPIRY_MINUTES:-60}"
+      App__DirectoryCheckRetrySeconds: "${DIRECTORY_CHECK_RETRY_SECONDS:-60}"
       App__PublicBaseUrl: "${PUBLIC_BASE_URL:-http://localhost:8080}"
       # Administrative access comes from directory group membership, never granted through
       # the app. Must be the group's full DN: LdapAuthenticator searches (memberOf=<this>),

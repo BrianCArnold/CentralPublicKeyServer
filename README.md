@@ -157,6 +157,10 @@ among them, rewrite it to a forward slash before the request leaves.
 | `SessionLifetimeMinutes` | `480` | Sliding session lifetime. |
 | `MaxKeysPerUser` | `25` | |
 | `LoginAttemptsPerMinute` | `10` | Per client address. |
+| `VerifyAccountsInDirectory` | `true` | Publish a name's keys only while the directory still holds an account under it. Needs `Ldap:LookupBindDn`; the app refuses to start if this is on without one. |
+| `DirectoryCheckRefreshMinutes` | `30` | How long a confirmed answer is served before being renewed in the background. |
+| `DirectoryCheckExpiryMinutes` | `60` | How long a confirmed answer stays usable at all. Past this, an unconfirmed name gets an empty key file. |
+| `DirectoryCheckRetrySeconds` | `60` | How long to wait before asking the directory about a name again after a failed lookup. |
 | `AllowGitHubImport` | `true` | Whether users may copy keys from a GitHub account. Set `false` and the endpoint refuses before fetching anything, and the key page stops offering it. |
 | `ImportsPerMinute` | `6` | GitHub imports per signed-in account. Each one makes this server fetch a page elsewhere. |
 | `AllowedKeyTypes` | Ed25519, ECDSA, RSA | Algorithms accepted on upload. `ssh-dss` is absent deliberately. |
@@ -264,6 +268,38 @@ call rather than lasting out the cookie. Its key page returns `200` with an empt
 answer a name nobody has ever registered gets — so disabling someone does not announce that they
 were ever here. Nothing is deleted: re-enabling the account brings its keys back exactly as they
 were.
+
+### Keys follow the directory
+
+A name's keys are published only while the directory still holds an account under it. Delete or
+rename somebody in Active Directory and their key page goes empty on its own, without anyone
+having to remember to come here and tidy up — which is exactly the housekeeping that gets
+forgotten about a leaver, and the one time it matters most.
+
+The check runs on the key page itself, which is fetched by an SSH server on every login attempt.
+Asking a domain controller that often would be rude to it and would make every SSH login in the
+estate depend on it being up, so the answer is remembered in memory:
+
+- **Under 30 minutes old** — served straight from memory.
+- **30 to 60 minutes** — still served from memory, with a refresh started in the background. The
+  caller never waits for it. This window is what absorbs an outage: the answer is renewed half an
+  hour before it runs out, so the directory can be away for that long with nobody noticing.
+- **Over 60 minutes** — stale. The directory has to answer before anything is published, and if
+  it cannot be reached the key page returns an empty file.
+
+A failed lookup is remembered too, for `DirectoryCheckRetrySeconds`. Without that, a domain
+controller that is down would be handed one doomed connection per SSH login attempt, each
+sitting out the full connection timeout while somebody waits to log in.
+
+All three periods are configurable, and the whole check can be turned off with
+`App:VerifyAccountsInDirectory=false`. The cache is in memory and not in the database on
+purpose: it is a copy of somebody else's state, and a restart should go and ask again rather
+than carry a stale answer across.
+
+Two consequences worth being clear about. A deleted account can keep publishing for up to the
+expiry period, so this bounds the exposure rather than removing it — pair it with revoking the
+keys if that matters. And it is the account's own name that gets looked up, never an alias: an
+alias is a name this application invented and the directory has never heard of it.
 
 ### Importing from GitHub
 

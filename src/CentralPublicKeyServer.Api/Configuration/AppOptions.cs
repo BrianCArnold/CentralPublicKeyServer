@@ -38,6 +38,40 @@ public sealed class AppOptions
     public int ImportsPerMinute { get; set; } = 6;
 
     /// <summary>
+    /// Whether a name's keys are served only while the directory still holds an account under
+    /// it. With this on, an account deleted or renamed in the directory stops publishing keys
+    /// without anyone having to remember to remove it here as well.
+    ///
+    /// It needs <c>Ldap:LookupBindDn</c>, because the check happens when nobody is signed in and
+    /// there is no user credential to borrow. The application refuses to start if this is on
+    /// without one, rather than quietly serving keys it was told to verify.
+    /// </summary>
+    public bool VerifyAccountsInDirectory { get; set; } = true;
+
+    /// <summary>
+    /// How long a confirmed answer is served before it is renewed in the background. Shorter
+    /// means a deletion in the directory takes effect sooner; longer means fewer lookups.
+    /// </summary>
+    [Range(1, 24 * 60)]
+    public int DirectoryCheckRefreshMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// How long a confirmed answer stays usable at all. Past this the directory has to answer
+    /// before any keys are served, so this is the longest a deleted account can keep publishing
+    /// and also the longest the directory can be down before key serving stops.
+    /// </summary>
+    [Range(1, 7 * 24 * 60)]
+    public int DirectoryCheckExpiryMinutes { get; set; } = 60;
+
+    /// <summary>
+    /// How long to wait before asking the directory about a name again after a failed attempt.
+    /// This is what stops an unreachable domain controller being handed one connection per
+    /// incoming request, each of which would sit out the connection timeout.
+    /// </summary>
+    [Range(1, 60 * 60)]
+    public int DirectoryCheckRetrySeconds { get; set; } = 60;
+
+    /// <summary>
     /// Whether users may copy keys from a GitHub account onto their own.
     ///
     /// Turning it off is the setting for a deployment where this server should not be making

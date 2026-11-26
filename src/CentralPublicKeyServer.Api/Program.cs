@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -51,6 +52,24 @@ builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 builder.Services.AddScoped<SshPublicKeyParser>();
 builder.Services.AddScoped<ILdapAuthenticator, LdapAuthenticator>();
 builder.Services.AddScoped<IDirectoryLookup, LdapDirectoryLookup>();
+
+// Singleton, because what it remembers has to outlive the request that fetched it; that memory
+// is the whole feature.
+builder.Services.AddSingleton<IDirectoryAccountCache, DirectoryAccountCache>();
+builder.Services.TryAddSingleton(TimeProvider.System);
+
+// Refusing to start beats starting with the check silently doing nothing. The same reasoning
+// as the plaintext-bind refusal above: a security setting that is on but inert is worse than
+// one that is off, because somebody believes it is working.
+if (builder.Configuration.GetValue("App:VerifyAccountsInDirectory", true)
+    && string.IsNullOrWhiteSpace(builder.Configuration["Ldap:LookupBindDn"]))
+{
+    throw new InvalidOperationException(
+        "App:VerifyAccountsInDirectory is on, which needs an account to look names up with: "
+        + "nobody is signed in when keys are fetched, so there is no user credential to borrow. "
+        + "Set Ldap:LookupBindDn and Ldap:LookupBindPassword, or set "
+        + "App:VerifyAccountsInDirectory to false.");
+}
 builder.Services.AddScoped<IGitHubKeySource, GitHubKeySource>();
 
 builder.Services.AddHttpClient(GitHubKeySource.HttpClientName, client =>

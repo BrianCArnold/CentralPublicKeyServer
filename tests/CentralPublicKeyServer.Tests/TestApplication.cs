@@ -40,6 +40,9 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
     /// <summary>Stands in for github.com; tests say which accounts publish which key lines.</summary>
     public FakeGitHubKeys GitHub { get; } = new();
 
+    /// <summary>The clock the application runs on, so a test can move the directory cache along.</summary>
+    public TestTime Clock { get; } = new();
+
     /// <summary>
     /// Raised well above the shipped default so that a test doing several imports is not
     /// throttled. One test lowers it deliberately.
@@ -51,6 +54,18 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
 
     /// <summary>Whether the GitHub import is offered, as App:AllowGitHubImport.</summary>
     public bool AllowGitHubImport { get; set; } = true;
+
+    /// <summary>
+    /// Left at the shipped default so the ordinary tests run the way a deployment does, with
+    /// every key page checked against the directory.
+    /// </summary>
+    public bool VerifyAccountsInDirectory { get; set; } = true;
+
+    /// <summary>
+    /// The directory check needs one of these. The stand-in directory ignores the value, but
+    /// the application refuses to start when the check is on without it, which is worth a test.
+    /// </summary>
+    public string LookupBindDn { get; set; } = "CN=svc,OU=Service Accounts,DC=corp,DC=example,DC=com";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -76,6 +91,8 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
             ["App:ImportsPerMinute"] = ImportsPerMinute.ToString(),
             ["App:MaxKeysPerUser"] = MaxKeysPerUser.ToString(),
             ["App:AllowGitHubImport"] = AllowGitHubImport ? "true" : "false",
+            ["App:VerifyAccountsInDirectory"] = VerifyAccountsInDirectory ? "true" : "false",
+            ["Ldap:LookupBindDn"] = LookupBindDn,
         };
 
         for (var i = 0; i < Administrators.Count; i++)
@@ -105,6 +122,9 @@ internal sealed class TestApplication : WebApplicationFactory<Program>
 
             services.RemoveAll<IGitHubKeySource>();
             services.AddSingleton<IGitHubKeySource>(GitHub);
+
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
         });
     }
 
@@ -165,10 +185,20 @@ internal sealed class FakeDirectory : ILdapAuthenticator, IDirectoryLookup
     /// <summary>Set to make every lookup report this instead of answering from the accounts.</summary>
     public DirectoryLookupStatus? LookupStatusOverride { get; set; }
 
+    /// <summary>Names the application has asked about, in order, so a test can check which.</summary>
+    public List<string> LookedUp { get; } = [];
+
     /// <summary>Adds an account to the directory. It has no account here until it signs in.</summary>
     public FakeDirectory Add(string username, string password = "pass", bool isDirectoryAdministrator = false)
     {
         _accounts[username] = (password, isDirectoryAdministrator);
+        return this;
+    }
+
+    /// <summary>Takes an account out of the directory, as deleting it there would.</summary>
+    public FakeDirectory Remove(string username)
+    {
+        _accounts.Remove(username);
         return this;
     }
 
@@ -200,6 +230,11 @@ internal sealed class FakeDirectory : ILdapAuthenticator, IDirectoryLookup
         string accountName,
         CancellationToken cancellationToken)
     {
+        lock (LookedUp)
+        {
+            LookedUp.Add(accountName);
+        }
+
         if (LookupStatusOverride is { } status)
         {
             return Task.FromResult(new DirectoryAccountResult(status));

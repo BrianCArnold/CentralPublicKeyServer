@@ -39,20 +39,42 @@ public sealed class DirectoryAccountCache(
     {
         var now = time.GetUtcNow();
 
-        if (_entries.TryGetValue(accountName, out var entry)
-            && TryServeFromMemory(accountName, entry, now) is { } remembered)
+        if (_entries.TryGetValue(accountName, out var entry))
         {
-            return remembered;
+            // Decided under the entry's lock but reported outside it: writing a log line is slow
+            // enough that holding a lock across it would be a poor trade.
+            var remembered = TryServeFromMemory(accountName, entry, now);
+
+            if (remembered.Presence is { } presence)
+            {
+                Report(accountName, presence, remembered);
+                return presence;
+            }
         }
 
-        return await CheckAsync(accountName, cancellationToken);
+        // The one path that makes the caller wait. Said before the call as well as after, so
+        // that a directory which never answers is visible in the log rather than just a gap.
+        logger.LogInformation(
+            "Keys for {Account}: nothing usable in memory, waiting for the directory to answer.",
+            accountName);
+
+        var startedAt = time.GetTimestamp();
+        var answer = await CheckAsync(accountName, cancellationToken);
+
+        logger.LogInformation(
+            "Keys for {Account}: directory answered {Presence} after {Elapsed}.",
+            accountName,
+            answer,
+            time.GetElapsedTime(startedAt));
+
+        return answer;
     }
 
     /// <summary>
-    /// The answer to serve without waiting on the directory, or null when it has to be asked
-    /// before anything can be served.
+    /// The answer to serve without waiting on the directory, and which of the ways it was
+    /// arrived at. A null presence means the directory has to be asked before anything is served.
     /// </summary>
-    private DirectoryPresence? TryServeFromMemory(string accountName, Entry entry, DateTimeOffset now)
+    private MemoryAnswer TryServeFromMemory(string accountName, Entry entry, DateTimeOffset now)
     {
         lock (entry)
         {
@@ -64,7 +86,9 @@ public sealed class DirectoryAccountCache(
             // than the retry interval, or an outage means one doomed connection per request.
             if (entry.Presence is DirectoryPresence.Unknown || age >= ExpireAfter)
             {
-                return sinceAttempt < RetryAfter ? DirectoryPresence.Unknown : null;
+                return sinceAttempt < RetryAfter
+                    ? new MemoryAnswer(DirectoryPresence.Unknown, AnswerSource.HoldingOff, age, sinceAttempt)
+                    : new MemoryAnswer(null, AnswerSource.Directory, age, sinceAttempt);
             }
 
             // Still inside its lifetime, so it is served either way. Past the refresh age it is
@@ -73,9 +97,43 @@ public sealed class DirectoryAccountCache(
             {
                 entry.LastAttemptAt = now;
                 StartBackgroundRefresh(accountName, entry);
+
+                return new MemoryAnswer(entry.Presence, AnswerSource.MemoryWithRefresh, age, sinceAttempt);
             }
 
-            return entry.Presence;
+            return new MemoryAnswer(entry.Presence, AnswerSource.Memory, age, sinceAttempt);
+        }
+    }
+
+    /// <summary>Says which of the paths an answer came by, so an operator can see the cache working.</summary>
+    private void Report(string accountName, DirectoryPresence presence, MemoryAnswer answer)
+    {
+        switch (answer.Source)
+        {
+            case AnswerSource.Memory:
+                logger.LogInformation(
+                    "Keys for {Account}: {Presence} from memory, confirmed {Age} ago.",
+                    accountName,
+                    presence,
+                    answer.Age);
+                break;
+
+            case AnswerSource.MemoryWithRefresh:
+                logger.LogInformation(
+                    "Keys for {Account}: {Presence} from memory, confirmed {Age} ago; refreshing "
+                    + "from the directory in the background.",
+                    accountName,
+                    presence,
+                    answer.Age);
+                break;
+
+            case AnswerSource.HoldingOff:
+                logger.LogInformation(
+                    "Keys for {Account}: not confirmed, and the directory was last asked {SinceAttempt} "
+                    + "ago; holding off until the retry interval passes rather than asking again.",
+                    accountName,
+                    answer.SinceAttempt);
+                break;
         }
     }
 
@@ -136,7 +194,12 @@ public sealed class DirectoryAccountCache(
         {
             try
             {
-                await CheckAsync(accountName, CancellationToken.None);
+                var answer = await CheckAsync(accountName, CancellationToken.None);
+
+                logger.LogInformation(
+                    "Keys for {Account}: background refresh finished, directory says {Presence}.",
+                    accountName,
+                    answer);
             }
             catch (Exception ex)
             {
@@ -162,6 +225,28 @@ public sealed class DirectoryAccountCache(
 
         return await lookup.FindAccountAsync(accountName, cancellationToken);
     }
+
+    /// <summary>Which of the paths an answer came by, for the log line that reports it.</summary>
+    private enum AnswerSource
+    {
+        /// <summary>Straight from memory, still fresh.</summary>
+        Memory,
+
+        /// <summary>From memory, with a refresh started behind it.</summary>
+        MemoryWithRefresh,
+
+        /// <summary>Not confirmed, and too soon after a failed attempt to ask again.</summary>
+        HoldingOff,
+
+        /// <summary>Nothing usable in memory; the directory has to be waited for.</summary>
+        Directory,
+    }
+
+    private readonly record struct MemoryAnswer(
+        DirectoryPresence? Presence,
+        AnswerSource Source,
+        TimeSpan Age,
+        TimeSpan SinceAttempt);
 
     private sealed class Entry
     {

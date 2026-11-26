@@ -24,7 +24,6 @@ services:
   openldap:
     # Bitnami moved its community images to the bitnamilegacy namespace.
     image: bitnamilegacy/openldap:2.6
-    profiles: ["dev-ldap"]
     restart: unless-stopped
     environment:
       LDAP_ROOT: dc=example,dc=org
@@ -43,7 +42,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    profiles: ["app"]
     restart: unless-stopped
     depends_on:
       mariadb:

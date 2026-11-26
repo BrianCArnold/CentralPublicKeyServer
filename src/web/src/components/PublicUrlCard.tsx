@@ -42,10 +42,10 @@ export default function PublicUrlCard({ url, enabledKeyCount, aliases }: Props) 
 
         <div className="input-group mb-2">
           <input className="form-control font-monospace key-line" readOnly value={url} aria-label="Public key URL" />
-          <button type="button" className="btn btn-outline-secondary" onClick={() => copy(url)}>
+          <button type="button" className="btn btn-primary" onClick={() => copy(url)}>
             {copied === url ? 'Copied' : 'Copy'}
           </button>
-          <a className="btn btn-outline-secondary" href={url} target="_blank" rel="noreferrer">
+          <a className="btn btn-outline-info" href={url} target="_blank" rel="noreferrer">
             Open
           </a>
         </div>

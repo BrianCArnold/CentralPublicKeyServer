@@ -137,7 +137,7 @@ export default function App() {
             <span className="text-body-secondary small d-none d-sm-inline">
               {user.displayName ?? user.username}
             </span>
-            <button type="button" className="btn btn-sm btn-outline-secondary" onClick={handleSignOut}>
+            <button type="button" className="btn btn-sm btn-danger" onClick={handleSignOut}>
               Sign out
             </button>
           </div>

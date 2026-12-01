@@ -101,8 +101,7 @@ public sealed class AppOptions
         "ecdsa-sha2-nistp256",
         "ecdsa-sha2-nistp384",
         "ecdsa-sha2-nistp521",
-        "sk-ecdsa-sha2-nistp256@openssh.com",
-        "ssh-rsa",
+        "sk-ecdsa-sha2-nistp256@openssh.com"
     ];
 
     /// <summary>

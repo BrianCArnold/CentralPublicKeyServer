@@ -9,9 +9,6 @@ services:
       MARIADB_DATABASE: cpks
       MARIADB_USER: cpks
       MARIADB_PASSWORD: ${MARIADB_PASSWORD:-cpks}
-    ports:
-      # Override MARIADB_PORT if something already owns 3306 on this machine.
-      - "${MARIADB_PORT:-3306}:3306"
     volumes:
       - mariadb-data:/var/lib/mysql
     healthcheck:
@@ -127,10 +124,17 @@ services:
       # Walking nested groups uses AD's LDAP_MATCHING_RULE_IN_CHAIN, which OpenLDAP does not
       # implement. On a real domain controller leave this on.
       Ldap__UseNestedGroupMatching: "${LDAP_NESTED_GROUPS:-false}"
-    ports:
-      # Override APP_PORT to run a second stack alongside this one, as `docker compose -p`
-      # does, without the two fighting over the host port.
-      - "${APP_PORT:-8080}:8080"
+    networks:
+      cpks:
+
+  ssl:
+    image: nginx:latest
+    volumes:
+      - ./proxy:/etc/nginx
+      - /etc/pki/site.crt:/etc/nginx/site.crt
+      - /etc/pki/site.key:/etc/nginx/site.key
+    restart: always
+    user: "0:0"
     networks:
       cpks:
       pub_net:

@@ -30,8 +30,7 @@ public static class AuthEndpoints
 
     private static async Task<IResult> LoginAsync(
         LoginRequest request,
-        ILdapAuthenticator authenticator,
-        AppDbContext db,
+        DirectorySignIn signIn,
         HttpContext httpContext,
         IOptions<AppOptions> appOptions,
         ILogger<Program> logger,
@@ -39,46 +38,36 @@ public static class AuthEndpoints
     {
         var username = request.Username?.Trim() ?? string.Empty;
 
-        var result = await authenticator.AuthenticateAsync(username, request.Password ?? string.Empty, cancellationToken);
+        var result = await signIn.SignInAsync(username, request.Password ?? string.Empty, cancellationToken);
 
-        switch (result.Status)
+        switch (result.Outcome)
         {
-            case LdapAuthenticationStatus.InvalidCredentials:
+            case SignInOutcome.InvalidCredentials:
                 // Deliberately the same message whether the account is unknown or the password
                 // was wrong, so the form cannot be used to enumerate accounts.
                 return Results.Json(new ErrorResponse("That username or password was not accepted."), statusCode: 401);
 
-            case LdapAuthenticationStatus.NotAuthorised:
+            case SignInOutcome.NotAuthorised:
                 return Results.Json(
                     new ErrorResponse("Your account is not permitted to use this service."),
                     statusCode: 403);
 
-            case LdapAuthenticationStatus.DirectoryUnavailable:
+            case SignInOutcome.Disabled:
+                // The credentials were good, so there is nothing to give away by saying plainly
+                // what happened; leaving them at "wrong password" would only send them to a
+                // help desk.
+                return Results.Json(
+                    new ErrorResponse("Your account has been disabled. Contact an administrator."),
+                    statusCode: 403);
+
+            case SignInOutcome.DirectoryUnavailable:
                 return Results.Json(
                     new ErrorResponse("The directory service is not responding. Try again shortly."),
                     statusCode: 503);
         }
 
-        var directoryUser = result.User!;
-        var normalisedUsername = UsernamePolicy.Normalise(directoryUser.Username);
-
-        var user = await db.Users
-            .Include(u => u.Aliases)
-            .FirstOrDefaultAsync(u => u.Username == normalisedUsername, cancellationToken);
-
-        if (user is { IsDisabled: true })
-        {
-            // The credentials were good, so there is nothing to give away by saying plainly what
-            // happened; leaving them at "wrong password" would only send them to a help desk.
-            logger.LogWarning("Disabled user {Username} attempted to sign in.", user.Username);
-            return Results.Json(
-                new ErrorResponse("Your account has been disabled. Contact an administrator."),
-                statusCode: 403);
-        }
-
-        user = await UpsertUserAsync(db, user, directoryUser, normalisedUsername, cancellationToken);
-
-        var isAdministrator = AdministratorPolicy.IsAdministrator(appOptions.Value, directoryUser, user.Username);
+        var user = result.User!;
+        var isAdministrator = AdministratorPolicy.IsAdministrator(appOptions.Value, result.Directory!, user.Username);
 
         var claims = new List<Claim>
         {
@@ -149,36 +138,6 @@ public static class AuthEndpoints
         }
 
         return Results.Ok(ToResponse(user, appOptions.Value, httpContext, httpContext.User.IsAdministrator()));
-    }
-
-    private static async Task<AppUser> UpsertUserAsync(
-        AppDbContext db,
-        AppUser? user,
-        DirectoryUser directoryUser,
-        string username,
-        CancellationToken cancellationToken)
-    {
-        var now = DateTime.UtcNow;
-
-        if (user is null)
-        {
-            user = new AppUser
-            {
-                Username = username,
-                CreatedAtUtc = now,
-            };
-
-            db.Users.Add(user);
-        }
-
-        // The directory is authoritative for these, so refresh them on every sign-in.
-        user.DisplayName = directoryUser.DisplayName;
-        user.Email = directoryUser.Email;
-        user.DistinguishedName = directoryUser.DistinguishedName;
-        user.LastLoginAtUtc = now;
-
-        await db.SaveChangesAsync(cancellationToken);
-        return user;
     }
 
     internal static CurrentUserResponse ToResponse(

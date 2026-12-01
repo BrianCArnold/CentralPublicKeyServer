@@ -77,6 +77,12 @@ services:
       # expected to come from the person's own machine rather than an account on a service
       # outside the organisation.
       App__AllowGitHubImport: "${ALLOW_GITHUB_IMPORT:-true}"
+      # The SSH endpoint that makes ssh-copy-id work against this service. Off by default
+      # because it opens a port. The host key lives on a volume: clients remember it, and one
+      # that changed on every restart would warn about interception each time.
+      Ssh__Enabled: "${SSH_ENABLED:-false}"
+      Ssh__Port: "22"
+      Ssh__HostKeyPath: "/var/lib/cpks/ssh_host_ecdsa_key"
       # A name's keys are published only while the directory still holds an account under it, so
       # deleting a leaver in the directory stops their keys here without anyone remembering to.
       # Needs Ldap__LookupBindDn; the application refuses to start if this is on without one.
@@ -131,10 +137,14 @@ services:
       # Override APP_PORT to run a second stack alongside this one, as `docker compose -p`
       # does, without the two fighting over the host port.
       - "${APP_PORT:-8080}:8080"
+      - "${SSH_PORT:-22}:22"
     networks:
       - central
+    volumes:
+      - cpks-data:/var/lib/cpks
 
 volumes:
+  cpks-data:
   mariadb-data:
   openldap-data:
 

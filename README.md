@@ -168,6 +168,20 @@ among them, rewrite it to a forward slash before the request leaves.
 | `ApplyMigrationsAtStartup` | `false` | Convenient in containers; prefer running migrations deliberately elsewhere. |
 | `Administrators` | empty | Login names granted administrative access. This is how the first administrator exists. |
 
+### `Ssh`
+
+The endpoint that makes `ssh-copy-id` work; see [Copying a key in with ssh-copy-id](#copying-a-key-in-with-ssh-copy-id).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `false` | Off until set, because it opens a port. |
+| `Port` | `22` | |
+| `ListenAddress` | `0.0.0.0` | |
+| `HostKeyPath` | empty | Where the server's own key lives. Put it on storage that outlives the container; empty means a throwaway key and a warning in the log. |
+| `SessionTimeoutSeconds` | `60` | How long one connection may last. Copying a key takes under a second. |
+| `MaxConcurrentSessions` | `16` | Connections handled at once. |
+| `MaxAuthenticationAttempts` | `6` | Sign-in attempts within one connection. |
+
 ### Database
 
 ```sh
@@ -322,6 +336,48 @@ Two consequences worth being clear about. A deleted account can keep publishing 
 expiry period, so this bounds the exposure rather than removing it — pair it with revoking the
 keys if that matters. And it is the account's own name that gets looked up, never an alias: an
 alias is a name this application invented and the directory has never heard of it.
+
+### Copying a key in with ssh-copy-id
+
+There is a small SSH endpoint so that the usual way of installing a key works here too:
+
+```sh
+ssh-copy-id alice@keys.example.com
+```
+
+Sign in with the directory password, and the keys `ssh-copy-id` sends are added to that
+account. Piping one in by hand works the same way:
+
+```sh
+cat ~/.ssh/id_ed25519.pub | ssh alice@keys.example.com
+```
+
+It is off until `Ssh:Enabled` is set, because it opens a port.
+
+**It is not a shell server and it runs nothing.** `ssh-copy-id` sends a short shell script to
+append to `~/.ssh/authorized_keys`; this end reads that request, ignores the script entirely,
+and treats whatever arrives on standard input as an authorized_keys file. Every line then goes
+through the same parser, the same `MaxKeysPerUser` limit and the same duplicate check as a key
+pasted into the web page, so arriving this way is not a route around anything. Signing in uses
+the same code path as the web form, so a disabled account is refused here too.
+
+The server speaks one set of algorithms — `ecdh-sha2-nistp256`, an `ecdsa-sha2-nistp256` host
+key, `aes256-ctr` and `hmac-sha2-256-etm@openssh.com`, with strict key exchange — each of which
+is in a current OpenSSH client's defaults and each of which is something .NET provides. There
+are no home-made primitives; what is written here is the SSH-shaped plumbing around them. It is
+deliberately a small implementation: public key authentication, port forwarding, subsystems,
+pty allocation and rekeying are all absent, and anything it does not understand ends the
+connection rather than being guessed at.
+
+`Ssh:HostKeyPath` wants to be on storage that outlives the container — the compose file puts it
+on a volume. Clients remember a host key and warn loudly when it changes, so one regenerated on
+every restart would greet everybody with the warning that normally means an interception, and
+teach them to ignore it. Leaving the path empty generates a throwaway key and says so in the log.
+
+One consequence of there being no public key authentication: `ssh-copy-id` normally logs in with
+each key first to see which are already installed, cannot do that here, and so sends them all
+every time. The duplicate check means running it twice is harmless — the second run reports the
+keys as already present and changes nothing.
 
 ### Importing from GitHub
 

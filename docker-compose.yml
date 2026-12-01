@@ -20,38 +20,38 @@ services:
       timeout: 5s
       retries: 20
     networks:
-      - central
+      cpks:
 
   # Development directory only. Point Ldap:* at your real domain controller for anything real.
   #
   # Behind a profile so that a deployment pointed at a real domain controller does not also
   # start a throwaway directory it will never talk to. Bring it up with
   # `docker compose --profile dev-ldap up -d`, which is what the README has always said.
-  openldap:
-    profiles: ["dev-ldap"]
-    # Bitnami moved its community images to the bitnamilegacy namespace.
-    image: bitnamilegacy/openldap:2.6
-    restart: unless-stopped
-    environment:
-      LDAP_ROOT: dc=example,dc=org
-      LDAP_ADMIN_USERNAME: admin
-      LDAP_ADMIN_PASSWORD: adminpassword
-      # Seeded from an explicit LDIF so the dev accounts are the same every time.
-      LDAP_CUSTOM_LDIF_DIR: /ldifs
-      LDAP_SKIP_DEFAULT_TREE: "yes"
-      # cn=config additions, applied with slapadd before the seed data is loaded. This is
-      # how the memberof overlay gets switched on; see dev/ldap/config. Both this and the
-      # seed above only run when the openldap volume is created, so changes to either need
-      # `docker compose down -v` (the dev directory holds nothing worth keeping).
-      LDAP_CUSTOM_SCHEMA_DIR: /ldif-config
-    ports:
-      - "${LDAP_HOST_PORT:-1389}:1389"
-    volumes:
-      - ./dev/ldap:/ldifs:ro
-      - ./dev/ldap/config:/ldif-config:ro
-      - openldap-data:/bitnami/openldap
-    networks:
-      - central
+  #openldap:
+  #  profiles: ["dev-ldap"]
+  #  # Bitnami moved its community images to the bitnamilegacy namespace.
+  #  image: bitnamilegacy/openldap:2.6
+  #  restart: unless-stopped
+  #  environment:
+  #    LDAP_ROOT: dc=example,dc=org
+  #    LDAP_ADMIN_USERNAME: admin
+  #    LDAP_ADMIN_PASSWORD: adminpassword
+  #    # Seeded from an explicit LDIF so the dev accounts are the same every time.
+  #    LDAP_CUSTOM_LDIF_DIR: /ldifs
+  #    LDAP_SKIP_DEFAULT_TREE: "yes"
+  #    # cn=config additions, applied with slapadd before the seed data is loaded. This is
+  #    # how the memberof overlay gets switched on; see dev/ldap/config. Both this and the
+  #    # seed above only run when the openldap volume is created, so changes to either need
+  #    # `docker compose down -v` (the dev directory holds nothing worth keeping).
+  #    LDAP_CUSTOM_SCHEMA_DIR: /ldif-config
+  #  ports:
+  #    - "${LDAP_HOST_PORT:-1389}:1389"
+  #  volumes:
+  #    - ./dev/ldap:/ldifs:ro
+  #    - ./dev/ldap/config:/ldif-config:ro
+  #    - openldap-data:/bitnami/openldap
+  #  networks:
+  #    - central
 
   app:
     build:
@@ -138,10 +138,12 @@ services:
       # does, without the two fighting over the host port.
       - "${APP_PORT:-8080}:8080"
       - "${SSH_PORT:-22}:22"
-    networks:
-      - central
     volumes:
       - cpks-data:/var/lib/cpks
+    networks:
+      cpks:
+      pub_net:
+        ipv4_address: 10.77.151.158
 
 volumes:
   cpks-data:
@@ -149,5 +151,6 @@ volumes:
   openldap-data:
 
 networks:
-  central:
+  cpks:
+  pub_net:
     external: true

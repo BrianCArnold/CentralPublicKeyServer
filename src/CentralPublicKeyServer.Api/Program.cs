@@ -5,6 +5,7 @@ using CentralPublicKeyServer.Api.Endpoints;
 using CentralPublicKeyServer.Api.GitHub;
 using CentralPublicKeyServer.Api.Ldap;
 using CentralPublicKeyServer.Api.Ssh;
+using CentralPublicKeyServer.Api.Ssh.Server;
 using CentralPublicKeyServer.Api.Users;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -71,6 +72,15 @@ if (builder.Configuration.GetValue("App:VerifyAccountsInDirectory", true)
         + "App:VerifyAccountsInDirectory to false.");
 }
 builder.Services.AddScoped<IGitHubKeySource, GitHubKeySource>();
+builder.Services.AddScoped<DirectorySignIn>();
+builder.Services.AddScoped<SshKeyInstaller>();
+
+builder.Services.AddOptions<SshServerOptions>()
+    .Bind(builder.Configuration.GetSection(SshServerOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddHostedService<SshServerHostedService>();
 
 builder.Services.AddHttpClient(GitHubKeySource.HttpClientName, client =>
 {

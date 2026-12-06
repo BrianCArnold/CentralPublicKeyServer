@@ -3,6 +3,11 @@ name: cpks
 services:
   mariadb-1:
     image: mariadb:11.4
+    # Bootstrap-aware entrypoint: passes --wsrep-new-cluster only while this node's
+    # data directory has never joined a cluster (no grastate.dat), so the same file
+    # works for the very first start and for every restart afterwards. Nodes 2 and 3
+    # never bootstrap; they always join through the gcomm:// address list.
+    command: ["/startup.sh"]
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-rootpassword}
@@ -12,6 +17,7 @@ services:
     volumes:
       - mariadb-data-1:/var/lib/mysql
       - ./dev/galera/node1.cnf:/etc/mysql/conf.d/galera.cnf:ro
+      - ./dev/galera/startup.sh:/startup.sh:ro
     networks:
       cpks:
 

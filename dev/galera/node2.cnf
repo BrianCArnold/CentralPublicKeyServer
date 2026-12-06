@@ -1,0 +1,17 @@
+# Galera cluster configuration for node 2.
+[mysqld]
+binlog_format=ROW
+default-storage-engine=innodb
+innodb_autoinc_lock_mode=2
+bind-address=0.0.0.0
+
+wsrep_on=ON
+wsrep_provider=/usr/lib/libgalera_smm.so
+wsrep_cluster_name=cpks
+wsrep_cluster_address=gcomm://mariadb-1:4567,mariadb-2:4567,mariadb-3:4567
+wsrep_node_name=node2
+wsrep_node_address=mariadb-2
+wsrep_sst_method=rsync
+wsrep_sst_auth=root:rootpassword
+wsrep_certify_nonPK=1
+wsrep_auto_increment_control=1

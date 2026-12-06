@@ -1,7 +1,7 @@
 name: cpks
 
 services:
-  mariadb:
+  mariadb-1:
     image: mariadb:11.4
     restart: unless-stopped
     environment:
@@ -10,14 +10,39 @@ services:
       MARIADB_USER: cpks
       MARIADB_PASSWORD: ${MARIADB_PASSWORD:-cpks}
     volumes:
-      - mariadb-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
+      - mariadb-data-1:/var/lib/mysql
+      - ./dev/galera/node1.cnf:/etc/mysql/conf.d/galera.cnf:ro
     networks:
       cpks:
+
+  mariadb-2:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-rootpassword}
+      MARIADB_DATABASE: cpks
+      MARIADB_USER: cpks
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-cpks}
+    volumes:
+      - mariadb-data-2:/var/lib/mysql
+      - ./dev/galera/node2.cnf:/etc/mysql/conf.d/galera.cnf:ro
+    networks:
+      cpks:
+
+  mariadb-3:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-rootpassword}
+      MARIADB_DATABASE: cpks
+      MARIADB_USER: cpks
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-cpks}
+    volumes:
+      - mariadb-data-3:/var/lib/mysql
+      - ./dev/galera/node3.cnf:/etc/mysql/conf.d/galera.cnf:ro
+    networks:
+      cpks:
+
 
   # Development directory only. Point Ldap:* at your real domain controller for anything real.
   #
@@ -56,16 +81,20 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     depends_on:
-      mariadb:
-        condition: service_healthy
+      mariadb-1:
+        condition: service_started
+      mariadb-2:
+        condition: service_started
+      mariadb-3:
+        condition: service_started
     environment:
       # Development loads appsettings.Development.json, which points at the throwaway directory.
       # Set ASPNETCORE_ENVIRONMENT=Production in .env when pointing at a real domain controller
       # so that nothing is quietly inherited from the development settings.
       ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__Default: "Server=mariadb;Port=3306;Database=cpks;User Id=cpks;Password=${MARIADB_PASSWORD:-cpks};"
-      App__ApplyMigrationsAtStartup: "true"
+      ConnectionStrings__Default: "Server=mariadb-1,mariadb-2,mariadb-3;Port=3306;Database=cpks;User Id=cpks;Password=${MARIADB_PASSWORD:-cpks};"
+      App__ApplyMigrationsAtStartup: "false"
       App__TrustProxyHeaders: "true"
       # Put a TLS-terminating reverse proxy in front of this container; it talks
       # to the app over plain HTTP on the compose network.
@@ -150,7 +179,9 @@ services:
 
 volumes:
   cpks-data:
-  mariadb-data:
+  mariadb-data-1:
+  mariadb-data-2:
+  mariadb-data-3:
   openldap-data:
 
 networks:
